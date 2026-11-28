@@ -7,12 +7,15 @@ PANEL="$ROOT/Panel.qml"
 HELPER="$ROOT/marketplace-catalog.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf -- "$TMP"' EXIT
+export XDG_CACHE_HOME="$TMP/cache"
 
 grep -Fq 'Qt.resolvedUrl("marketplace-catalog.sh")' "$PANEL"
 grep -Fq 'marketplaceProcess.command = [root.marketplaceHelperPath]' "$PANEL"
 grep -Fq 'if (exitCode !== 0)' "$PANEL"
 grep -Fq '!Array.isArray(catalog.plugins)' "$PANEL"
 grep -Fq -- '--max-filesize 67108864' "$HELPER"
+grep -Fq -- '--etag-compare' "$HELPER"
+grep -Fq -- '--etag-save' "$HELPER"
 
 if grep -Fq 'head -c 4194304' "$PANEL"; then
   printf 'FAIL: marketplace fetch must reject oversized catalogs, not truncate them\n' >&2
@@ -72,5 +75,51 @@ bash "$LOWCAP" "file://$FIXTURE" >/dev/null 2>&1
 rc=$?
 set -e
 test "$rc" -eq 63
+
+# An unchanged catalog must answer 304 and print the cached copy, not download
+# and trim the body again.
+STUB_DIR="$TMP/stub"
+mkdir -p "$STUB_DIR"
+cat > "$STUB_DIR/curl" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$CURL_LOG"
+out="" save="" conditional=0
+while (( $# > 0 )); do
+  case $1 in
+    -o) out=$2; shift 2 ;;
+    --etag-save) save=$2; shift 2 ;;
+    --etag-compare) conditional=1; shift 2 ;;
+    --write-out|--max-time|--max-filesize) shift 2 ;;
+    *) shift ;;
+  esac
+done
+if (( conditional )); then
+  : > "$out"
+  printf 304
+else
+  cp "$CATALOG_BODY" "$out"
+  [[ -n $save ]] && printf '"fixture-etag"' > "$save"
+  printf 200
+fi
+STUB
+chmod +x "$STUB_DIR/curl"
+
+export CATALOG_BODY="$FIXTURE" CURL_LOG="$TMP/curl.log"
+CACHE2="$TMP/cache2"
+first=$(XDG_CACHE_HOME="$CACHE2" PATH="$STUB_DIR:$PATH" bash "$HELPER" https://example.invalid/catalog.json)
+second=$(XDG_CACHE_HOME="$CACHE2" PATH="$STUB_DIR:$PATH" bash "$HELPER" https://example.invalid/catalog.json)
+test "$first" = "$second"
+jq -e '.plugins | length == 1' <<< "$second" >/dev/null
+jq -e '.plugins | length == 1' "$CACHE2/omaplug/catalog.v1.json" >/dev/null
+test "$(wc -l < "$CURL_LOG")" -eq 2
+test "$(grep -Fc -- '--etag-compare' "$CURL_LOG")" -eq 1
+
+# A 304 without a cache to serve must fail instead of printing nothing.
+rm -f "$CACHE2/omaplug/catalog.v1.json"
+set +e
+XDG_CACHE_HOME="$CACHE2" PATH="$STUB_DIR:$PATH" bash "$HELPER" https://example.invalid/catalog.json >/dev/null 2>&1
+rc=$?
+set -e
+test "$rc" -ne 0
 
 printf 'catalog-fetch-test: ok\n'

@@ -4,11 +4,41 @@ set -euo pipefail
 
 CATALOG_URL=${1:-https://plugins.omarchy.org/catalog.json}
 
-# The catalog is served gzipped (17 MB -> 2.3 MB), but curl's --max-filesize
+# The catalog is served gzipped (18 MB -> 2.4 MB), but curl's --max-filesize
 # counts compressed bytes, so the decompressed payload is capped here too.
+# The trimmed result is cached with its ETag: an unchanged catalog answers 304
+# and the cached copy is printed instead of downloaded and trimmed again.
+# Bump the v1 filename when the trimmed shape changes.
+CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/omaplug
+CACHE_FILE=$CACHE_DIR/catalog.v1.json
+ETAG_FILE=$CACHE_DIR/catalog.v1.etag
+mkdir -p -- "$CACHE_DIR"
+
 CATALOG_FILE=$(mktemp)
-trap 'rm -f -- "$CATALOG_FILE"' EXIT
-curl -fsSL --compressed --max-time 60 --max-filesize 67108864 -o "$CATALOG_FILE" "$CATALOG_URL"
+ETAG_NEW=$(mktemp -- "$CACHE_DIR/.etag.XXXXXX")
+TRIM_FILE=$(mktemp -- "$CACHE_DIR/.catalog.XXXXXX")
+trap 'rm -f -- "$CATALOG_FILE" "$ETAG_NEW" "$TRIM_FILE"' EXIT
+
+CURL_ARGS=(-fsSL --compressed --max-time 60 --max-filesize 67108864
+  --etag-save "$ETAG_NEW" --write-out '%{http_code}' -o "$CATALOG_FILE")
+if [[ -s $ETAG_FILE ]]; then
+  etag=$(head -c 512 "$ETAG_FILE" | tr -d '\r\n')
+  # Never hand curl a saved ETag that could inject a header.
+  if [[ $etag =~ ^[[:graph:]]+$ ]]; then
+    CURL_ARGS+=(--etag-compare "$ETAG_FILE")
+  fi
+fi
+status=$(curl "${CURL_ARGS[@]}" "$CATALOG_URL")
+
+if [[ $status == 304 ]]; then
+  [[ -s $CACHE_FILE ]] ||
+    { printf 'catalog cache is missing for a 304\n' >&2; exit 1; }
+  cat -- "$CACHE_FILE"
+  exit 0
+fi
+# file:// responses report no HTTP status but still carry a body for the tests.
+[[ $status == 200 || $status == 000 ]] ||
+  { printf 'unexpected catalog response: %s\n' "$status" >&2; exit 1; }
 test "$(wc -c < "$CATALOG_FILE")" -le 67108864 ||
   { printf 'catalog exceeded the 67108864 byte cap\n' >&2; exit 63; }
 
@@ -51,4 +81,14 @@ jq -ce '
         ]
       }
     end
-  ' "$CATALOG_FILE"
+  ' "$CATALOG_FILE" > "$TRIM_FILE"
+mv -- "$TRIM_FILE" "$CACHE_FILE"
+
+if [[ -s $ETAG_NEW ]]; then
+  etag=$(head -c 512 "$ETAG_NEW" | tr -d '\r\n')
+  if [[ $etag =~ ^[[:graph:]]+$ ]]; then
+    printf '%s' "$etag" > "$ETAG_FILE"
+  fi
+fi
+
+cat -- "$CACHE_FILE"
