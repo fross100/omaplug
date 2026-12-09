@@ -29,12 +29,46 @@ def fail(message: str) -> int:
     return 1
 
 
+def update_plugin_registration(config: dict, folder: dict, widget_id: str, target: str, keep_loaded: bool) -> None:
+    # Omarchy loads panels and services from plugins[] or bar.layout. The
+    # folder placement is separate, so preserve an activation entry there.
+    managed = folder.get("managedPluginEntries", [])
+    if not isinstance(managed, list):
+        raise ValueError("bar.pluginFolder.managedPluginEntries must be an array")
+    if not (keep_loaded or widget_id in managed or target == "remove"):
+        return
+    plugins = config.get("plugins", [])
+    if not isinstance(plugins, list):
+        raise ValueError("plugins must be an array")
+
+    entry = {"id": widget_id}
+    if target == "folder":
+        if keep_loaded and not any(isinstance(item, dict) and item.get("id") == widget_id for item in plugins):
+            config["plugins"] = [*plugins, entry]
+            if widget_id not in managed:
+                folder["managedPluginEntries"] = [*managed, widget_id]
+        return
+
+    if target == "remove" and "plugins" in config:
+        config["plugins"] = [item for item in plugins if not isinstance(item, dict) or item.get("id") != widget_id]
+    elif widget_id in managed and entry in plugins:
+        # A managed entry with additional user settings now belongs to the user.
+        plugins.remove(entry)
+    if widget_id in managed:
+        managed = [item for item in managed if item != widget_id]
+        if managed:
+            folder["managedPluginEntries"] = managed
+        else:
+            folder.pop("managedPluginEntries")
+
+
 def main() -> int:
-    if len(sys.argv) != 4:
-        print("usage: plugin-folder-layout.py WIDGET_ID TARGET_SECTION INDEX", file=sys.stderr)
+    if len(sys.argv) < 4 or sys.argv[4:] not in ([], ["--keep-loaded"]):
+        print("usage: plugin-folder-layout.py WIDGET_ID TARGET_SECTION INDEX [--keep-loaded]", file=sys.stderr)
         return 2
 
-    widget_id, target, raw_index = sys.argv[1:]
+    widget_id, target, raw_index = sys.argv[1:4]
+    keep_loaded = len(sys.argv) == 5 and target == "folder"
     if not WIDGET_ID.fullmatch(widget_id) or ".." in widget_id:
         print("invalid widget id", file=sys.stderr)
         return 2
@@ -96,6 +130,7 @@ def main() -> int:
             destination = layout[target]
             destination.insert(min(index, len(destination)), moving)
 
+        update_plugin_registration(config, folder_config, widget_id, target, keep_loaded)
         updated = json.dumps(config, ensure_ascii=False, indent=2) + "\n"
         mode = stat.S_IMODE(config_path.stat().st_mode)
         fd, temp_name = tempfile.mkstemp(prefix=".shell.json.", dir=config_path.parent)
@@ -114,7 +149,7 @@ def main() -> int:
         finally:
             if os.path.exists(temp_name):
                 os.unlink(temp_name)
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         return fail(f"could not update shell configuration: {exc}")
     finally:
         if lock_fd >= 0:

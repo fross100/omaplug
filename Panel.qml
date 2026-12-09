@@ -1842,7 +1842,12 @@ Panel {
     root.movePending = id + " to " + section
     root.moveSummary = "Moving " + id + "…"
     if (section === "folder" || root.barSectionFor(id) === "folder") {
-      root.folderMoveProcess.command = ["python3", root.folderLayoutHelperPath, id, section, String(target)]
+      var command = ["python3", root.folderLayoutHelperPath, id, section, String(target)]
+      var kinds = root.rowKinds(id).split(", ")
+      if (section === "folder" && kinds.some(function(kind) {
+        return ["panel", "service", "overlay", "menu"].indexOf(kind) !== -1
+      })) command.push("--keep-loaded")
+      root.folderMoveProcess.command = command
       root.folderMoveProcess.running = true
       return
     }

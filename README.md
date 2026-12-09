@@ -68,7 +68,7 @@ Omaplug is listed on the marketplace: [plugins.omarchy.org/plugin.html?id=omaplu
 
 ## Bar plugin folder
 
-Open Omaplug from the bar and choose **Arrange bar layout**. Drag any bar widget into the **Plugin Folder** column to move its icon into the dropdown at the right end of the bar. The widget stays enabled and its normal controls remain available from the dropdown. Drag it back to a bar section to restore its standalone icon. The dropdown itself requires a bar implementation that reads `bar.pluginFolder.widgets` from `shell.json`.
+Open Omaplug from the bar and choose **Arrange bar layout**. Drag any bar widget into the **Plugin Folder** column to move its icon into the dropdown at the right end of the bar. Its panel and service, if present, stay available to launchers and shortcuts. Drag it back to a bar section to restore its standalone icon. The dropdown itself requires a bar implementation that reads `bar.pluginFolder.widgets` from `shell.json`. If a widget moved there with an older Omaplug release stopped opening, move it back to the bar and then into the folder again.
 
 ## Fork attribution
 
