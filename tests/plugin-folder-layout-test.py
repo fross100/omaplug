@@ -55,6 +55,7 @@ class PluginFolderLayoutTest(unittest.TestCase):
         self.assertEqual(config["bar"]["pluginFolder"]["widgets"], [{"id": "airdrop"}])
         self.assertEqual(config["bar"]["layout"]["left"], ["first"])
         self.assertEqual(config["theme"], {"name": "kept"})
+        self.assertNotIn("plugins", config)
 
         restored = self.run_helper("airdrop", "center", "0")
         self.assertEqual(restored.returncode, 0, restored.stderr)
@@ -69,6 +70,40 @@ class PluginFolderLayoutTest(unittest.TestCase):
         result = self.run_helper("airdrop", "remove", "0")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.read_config()["bar"]["pluginFolder"]["widgets"], [])
+
+    def test_folder_move_registers_panel_until_button_returns_to_bar(self) -> None:
+        moved = self.run_helper("airdrop", "folder", "0", "--keep-loaded")
+        self.assertEqual(moved.returncode, 0, moved.stderr)
+        config = self.read_config()
+        self.assertEqual(config["bar"]["layout"]["left"], ["first"])
+        self.assertEqual(config["plugins"], [{"id": "airdrop"}])
+
+        reordered = self.run_helper("airdrop", "folder", "0", "--keep-loaded")
+        self.assertEqual(reordered.returncode, 0, reordered.stderr)
+        self.assertEqual(self.read_config()["plugins"], [{"id": "airdrop"}])
+
+        restored = self.run_helper("airdrop", "right", "1")
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertEqual(self.read_config()["plugins"], [])
+
+    def test_moving_button_preserves_existing_independent_plugin_configuration(self) -> None:
+        self.config["plugins"] = [{"id": "airdrop"}, {"id": "another-plugin", "example": True}]
+        self.write_config()
+        for target, extra in (("folder", ["--keep-loaded"]), ("right", [])):
+            result = self.run_helper("airdrop", target, "0", *extra)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.read_config()["plugins"], self.config["plugins"])
+
+    def test_removing_folder_child_disables_its_standalone_registration(self) -> None:
+        self.config["plugins"] = [{"id": "other"}]
+        self.write_config()
+        moved = self.run_helper("airdrop", "folder", "0", "--keep-loaded")
+        self.assertEqual(moved.returncode, 0, moved.stderr)
+        removed = self.run_helper("airdrop", "remove", "0")
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        config = self.read_config()
+        self.assertEqual(config["bar"]["pluginFolder"], {"widgets": []})
+        self.assertEqual(config["plugins"], [{"id": "other"}])
 
     def test_invalid_id_and_duplicate_entries_do_not_change_config(self) -> None:
         original = self.config_path.read_text(encoding="utf-8")
