@@ -136,7 +136,7 @@ Item {
     }
 
     Label {
-      text: "Arrange plugin icons on the left, center, or right of the bar. Drag one into Plugin Folder to hide its icon while keeping it enabled; set a custom keyboard shortcut on the main page to access plugins that support shortcuts."
+      text: "Drag widgets to reorder them or move them between bar sections. Drag a widget into Plugin Folder to hide its icon while keeping it enabled."
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
       color: Qt.darker(board.foreground, 1.5)
@@ -170,7 +170,8 @@ Item {
           spacing: Style.space(6)
 
           Label {
-            text: column.section === "folder" ? "📁 🧩 PLUGIN FOLDER" : column.section.toUpperCase()
+            text: ({ centerBegin: "CENTER LEFT", centerEnd: "CENTER RIGHT", folder: "PLUGIN FOLDER" }[column.section]
+              || column.section.toUpperCase())
             color: board.foreground
             font.family: board.fontFamily
             font.pixelSize: Style.font.caption
