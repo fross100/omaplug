@@ -22,6 +22,7 @@ Rectangle {
   required property color panelBackground
   property bool canMove: false
   property string currentSection: ""
+  required property var moveSections
 
   signal closeRequested
   signal enabledChangeRequested(string pluginId, bool enabled)
@@ -138,7 +139,7 @@ Rectangle {
 
       // Bar-widget placement, including the plugin-folder dropdown.
       Repeater {
-        model: menu.canMove ? ["left", "center", "right", "folder"] : []
+        model: menu.canMove ? menu.moveSections : []
 
         Button {
           required property string modelData
@@ -147,7 +148,8 @@ Rectangle {
 
           visible: menu.canMove
           text: (isCurrent ? "● " : "") + "Move to "
-            + (modelData === "folder" ? "Plugin Folder" : modelData)
+            + ({ centerBegin: "center left", centerEnd: "center right", folder: "Plugin Folder" }[modelData]
+              || modelData)
           enabled: !isCurrent
           opacity: isCurrent ? 0.55 : 1.0
           foreground: menu.foreground

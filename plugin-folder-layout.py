@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 WIDGET_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-SECTIONS = ("left", "center", "right")
+SECTIONS = ("left", "centerBegin", "center", "centerEnd", "right")
 TARGETS = {*SECTIONS, "folder", "remove"}
 
 
