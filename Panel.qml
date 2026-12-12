@@ -372,7 +372,7 @@ Panel {
   // relaunches the shell so plugins reload from source (fixes stale compiled
   // plugin QML that a live rescan would keep serving).
   property bool restartConfirmOpen: false
-  // Bar-layout board (drag-and-drop ordering across left/center/right).
+  // Bar-layout board (drag-and-drop ordering across bar sections).
   property bool layoutPageOpen: false
   readonly property var barLayoutSections: root.layoutSections()
   // Right-click context menu on a main-page row.
@@ -1711,7 +1711,9 @@ Panel {
   // drives enable/disable through `omarchy plugin …` subprocesses, so move
   // follows the same pattern with `omarchy bar move` instead of touching
   // the shell registry (which user panels no longer reach).
-  property var barLayoutCache: ({ left: [], center: [], right: [], folder: [] })
+  readonly property var barSections: ["left", "centerBegin", "center", "centerEnd", "right"]
+  readonly property var widgetSections: root.barSections.concat(["folder"])
+  property var barLayoutCache: ({})
   property Process barLayoutProcess: Process {
     onExited: function(exitCode) {
       if (exitCode === 0) root.applyBarLayout(barLayoutStdout.text)
@@ -1768,8 +1770,8 @@ Panel {
       return
     }
     var layout = config && config.bar ? config.bar.layout : null
-    var next = { left: [], center: [], right: [], folder: [] }
-    var sections = ["left", "center", "right"]
+    var next = { folder: [] }
+    var sections = root.barSections
     for (var s = 0; s < sections.length; s++) {
       var entries = layout && Array.isArray(layout[sections[s]]) ? layout[sections[s]] : []
       var ids = []
@@ -1793,7 +1795,7 @@ Panel {
   // Move state for the row-menu "Move to" actions. Only bar-widgets that are
   // currently on the bar can move; anything else hides the menu entries.
   function barSectionFor(id) {
-    var sections = ["left", "center", "right", "folder"]
+    var sections = root.widgetSections
     for (var s = 0; s < sections.length; s++) {
       var ids = root.barLayoutCache[sections[s]] || []
       if (ids.indexOf(String(id)) !== -1) return sections[s]
@@ -1819,7 +1821,7 @@ Panel {
   }
 
   function moveWidgetToSection(id, section) {
-    if (["left", "center", "right", "folder"].indexOf(section) === -1) return
+    if (root.widgetSections.indexOf(section) === -1) return
     if (section === "folder" || root.barSectionFor(id) === "folder") {
       var targetIndex = section === "folder" ? (root.barLayoutCache.folder || []).length : 0
       root.moveWidgetToPosition(id, section, targetIndex)
@@ -1835,7 +1837,7 @@ Panel {
   }
 
   function moveWidgetToPosition(id, section, index) {
-    if (["left", "center", "right", "folder"].indexOf(section) === -1) return
+    if (root.widgetSections.indexOf(section) === -1) return
     if (root.barMoveProcess.running || root.folderMoveProcess.running) return
     root.keepOpenAcrossRebuild()
     var target = Math.max(0, Math.floor(Number(index) || 0))
@@ -1858,7 +1860,7 @@ Panel {
   // Live bar layout grouped per section for the layout board.
   function layoutSections() {
     var out = []
-    var sections = ["left", "center", "right", "folder"]
+    var sections = root.widgetSections
     for (var s = 0; s < sections.length; s++) {
       var ids = root.barLayoutCache[sections[s]] || []
       var items = []
@@ -2689,6 +2691,7 @@ Panel {
       panelBackground: root.panelBackground
       canMove: rowMenuOverlay.plugin ? root.canMoveWidget(rowMenuOverlay.plugin.id) : false
       currentSection: rowMenuOverlay.plugin ? root.barSectionFor(rowMenuOverlay.plugin.id) : ""
+      moveSections: root.widgetSections
 
       onCloseRequested: root.closeRowMenu()
       onEnabledChangeRequested: function(pluginId, enabled) {

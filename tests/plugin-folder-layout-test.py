@@ -105,6 +105,22 @@ class PluginFolderLayoutTest(unittest.TestCase):
         self.assertEqual(config["bar"]["pluginFolder"], {"widgets": []})
         self.assertEqual(config["plugins"], [{"id": "other"}])
 
+    def test_moves_between_folder_and_both_center_edges(self) -> None:
+        widget = {"id": "sealwax", "label": "Unread mail"}
+        self.config["bar"]["layout"]["centerEnd"] = [widget, "omarchy.media"]
+        self.config["bar"]["layout"]["centerBegin"] = ["clock"]
+        self.write_config()
+
+        moved = self.run_helper("sealwax", "folder", "0")
+        self.assertEqual(moved.returncode, 0, moved.stderr)
+        self.assertEqual(self.read_config()["bar"]["layout"]["centerEnd"], ["omarchy.media"])
+
+        restored = self.run_helper("sealwax", "centerBegin", "1")
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        config = self.read_config()
+        self.assertEqual(config["bar"]["layout"]["centerBegin"], ["clock", widget])
+        self.assertEqual(config["bar"]["pluginFolder"]["widgets"], [])
+
     def test_invalid_id_and_duplicate_entries_do_not_change_config(self) -> None:
         original = self.config_path.read_text(encoding="utf-8")
         invalid = self.run_helper("../airdrop", "folder", "0")
