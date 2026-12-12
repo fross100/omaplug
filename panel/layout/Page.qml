@@ -410,7 +410,8 @@ Item {
 
   function updateDropTarget(x, y) {
     if (board.dragId === "") return
-    var names = ["left", "center", "right", "folder"]
+    var names = []
+    for (var s = 0; s < board.sections.length; s++) names.push(board.sections[s].section)
     for (var i = 0; i < names.length; i++) {
       var list = board._lists[names[i]]
       if (!list) continue
