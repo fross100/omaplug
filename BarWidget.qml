@@ -6,7 +6,7 @@ import qs.Ui
 
 BarWidget {
     id: root
-    moduleName: "omaplug"
+    moduleName: "io.github.fross100.omaplug"
 
     // The bar's findPanelWidget (Bar.qml) requires open/close/opened on the
     // bar-widget root, and the popout coordinator compares against
@@ -92,7 +92,7 @@ BarWidget {
     }
 
     IpcHandler {
-        target: "omaplug"
+        target: "io.github.fross100.omaplug"
 
         function refresh(): void { root.broadcast("refresh") }
         function open(): void { root.open() }

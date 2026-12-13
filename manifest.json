@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "omaplug",
+  "id": "io.github.fross100.omaplug",
   "name": "Plugin Manager",
   "version": "1.7.7",
   "author": "Fross",
