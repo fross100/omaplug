@@ -1392,7 +1392,9 @@ Panel {
     var commit = String(root.reviewRepository.commit || "")
     if (!commit || !entry.snapshotCommit) return "Unable to check"
     if (commit !== entry.snapshotCommit) return "Update Unverified"
-    return entry.verified ? "Verified on marketplace" : "Update Unverified"
+    // The install action clones the repository HEAD, not the verified snapshot,
+    // so never claim the verified commit on the install confirmation.
+    return entry.verified ? "Listed · installs HEAD" : "Update Unverified"
   }
 
   function installReviewEntry() {

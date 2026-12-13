@@ -97,7 +97,6 @@ for spec in "$@"; do
     # Never let the native updater re-fetch origin HEAD: fetch and fast-forward
     # to the exact checked commit, so an upstream change in the check/apply
     # window can never be checked out. Fail closed if it is unavailable.
-    before=$(git -C "$dir" rev-parse HEAD)
     if ! timeout -k 2 60 git -C "$dir" fetch --quiet --no-tags origin "$expected"; then
       write_status $'failed\t'"$id"$'\tcould not fetch the checked commit'
       failed=$((failed + 1))
@@ -108,19 +107,29 @@ for spec in "$@"; do
       failed=$((failed + 1))
       continue
     fi
-    if ! git -C "$dir" merge --ff-only "$expected" >/dev/null 2>&1; then
-      write_status $'failed\t'"$id"$'\tcannot fast-forward to the checked commit'
+    # Validate a throwaway export of the checked commit before the live checkout
+    # changes, so the shell cannot load a candidate that then fails validation.
+    candidate=$(mktemp -d) || {
+      write_status $'failed\t'"$id"$'\tcannot create a validation directory'
+      failed=$((failed + 1))
+      continue
+    }
+    if ! git -C "$dir" archive --format=tar "$expected" | tar -x -C "$candidate"; then
+      rm -rf -- "$candidate"
+      write_status $'failed\t'"$id"$'\tcannot export the checked commit'
       failed=$((failed + 1))
       continue
     fi
-    if ! out=$(timeout -k 2 60 omarchy plugin validate "$dir" 2>&1 | { head -c 8000; cat >/dev/null; }; exit "${PIPESTATUS[0]}"); then
+    if ! out=$(timeout -k 2 60 omarchy plugin validate "$candidate" 2>&1 | { head -c 8000; cat >/dev/null; }; exit "${PIPESTATUS[0]}"); then
       detail=$(one_line "$out")
-      if git -C "$dir" reset --quiet --hard "$before"; then
-        detail="checked commit failed validation; rolled back: $detail"
-      else
-        detail="checked commit failed validation; rollback failed: $detail"
-      fi
-      write_status $'failed\t'"$id"$'\t'"$detail"
+      rm -rf -- "$candidate"
+      write_status $'failed\t'"$id"$'\tchecked commit failed validation before install: '"$detail"
+      failed=$((failed + 1))
+      continue
+    fi
+    rm -rf -- "$candidate"
+    if ! git -C "$dir" merge --ff-only "$expected" >/dev/null 2>&1; then
+      write_status $'failed\t'"$id"$'\tcannot fast-forward to the checked commit'
       failed=$((failed + 1))
       continue
     fi

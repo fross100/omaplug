@@ -106,7 +106,8 @@ try {
   context.reviewProcess = { running: false };
   context.installReviewEntry = () => ({ verified: true, snapshotCommit: 'abc' });
   context.reviewRepository = { commit: 'abc' };
-  assert.equal(context.reviewVerificationStatus(), 'Verified on marketplace');
+  // Install clones HEAD, so the confirmation never claims the verified snapshot.
+  assert.equal(context.reviewVerificationStatus(), 'Listed · installs HEAD');
   context.reviewRepository = { commit: 'def' };
   assert.equal(context.reviewVerificationStatus(), 'Update Unverified');
   context.reviewRepository = {};

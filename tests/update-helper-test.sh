@@ -147,7 +147,16 @@ assert_line $'ok\tpinned\tUpdated pinned' "$STATUS"
   printf 'FAIL: pinned update checked out the moved upstream commit\n' >&2
   exit 1
 }
-assert_line "plugin validate $PLUGINS/pinned" "$LOG"
+grep -q '^plugin validate ' "$LOG" || {
+  printf 'FAIL: pinned update did not validate the candidate\n' >&2
+  cat "$LOG" >&2
+  exit 1
+}
+if grep -Fqx "plugin validate $PLUGINS/pinned" "$LOG"; then
+  printf 'FAIL: pinned update validated only the live checkout\n' >&2
+  cat "$LOG" >&2
+  exit 1
+fi
 
 # A checked commit that cannot be fetched fails closed with no mutation.
 : > "$LOG"
@@ -166,14 +175,15 @@ assert_line $'failed\tpinned\tcould not fetch the checked commit' "$STATUS"
   exit 1
 }
 
-# A checked commit that fails manifest validation is rolled back.
+# A checked commit that fails manifest validation is rejected before the live
+# checkout changes.
 git -C "$PLUGINS/pinned" reset -q --hard "$base"
 export OMAPLUG_TEST_VALIDATE_FAIL=1
 if "$ROOT/update-helper.sh" "$STATUS" job-pin-invalid "pinned@$checked"; then
   printf 'FAIL: pinned update accepted an invalid manifest\n' >&2
   exit 1
 fi
-assert_line $'failed\tpinned\tchecked commit failed validation; rolled back: bad manifest' "$STATUS"
+assert_line $'failed\tpinned\tchecked commit failed validation before install: bad manifest' "$STATUS"
 [[ $(git -C "$PLUGINS/pinned" rev-parse HEAD) == "$base" ]] || {
   printf 'FAIL: invalid pinned update was not rolled back\n' >&2
   exit 1
