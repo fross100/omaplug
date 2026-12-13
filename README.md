@@ -90,6 +90,25 @@ The row then reads `by Mystical89 ↗ · based on AlexMedela ↗`: the first lin
 omarchy plugin add https://github.com/fross100/omaplug --enable
 ```
 
+## Upgrading from the old `omaplug` ID
+
+Marketplace IDs are permanent, and the previous `omaplug` ID was retired. This release uses `io.github.fross100.omaplug`. An existing install keeps working, but the marketplace no longer updates it, and updating in place leaves `shell.json` pointing at the old ID, so the widget stops loading.
+
+If you already updated in place, run the included migration once:
+
+```bash
+python3 ~/.config/omarchy/plugins/omaplug/migrate-relist.py
+```
+
+It renames the plugin folder, keeps the widget's bar placement and settings, updates the menu action, and reloads the shell. If you prefer not to use the script, remove the old plugin first and install again:
+
+```bash
+omarchy plugin remove omaplug
+omarchy plugin add https://github.com/fross100/omaplug --enable
+```
+
+New installs need no migration.
+
 ## Settings
 
 Click the gear to the right of Install. **Show Plugin Manager in Omarchy menu** adds a searchable menu entry when switched on, and removes it when switched off. It is off by default and preserves your other menu entries and comments. Omaplug must remain enabled and available on the bar for this shortcut to open its popup.
