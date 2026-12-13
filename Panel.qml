@@ -21,8 +21,8 @@ import "panel/settings" as Settings
 // plugin command. Actions go back through the matching CLI commands.
 Panel {
   id: root
-  moduleName: "omaplug"
-  ipcTarget: "omaplug"
+  moduleName: "io.github.fross100.omaplug"
+  ipcTarget: "io.github.fross100.omaplug"
   manageIpc: false
 
   property var anchorItem: null
@@ -537,7 +537,7 @@ Panel {
 
   function iconFor(id) {
     var map = {
-      "omaplug":            "\udb85\udcd9",
+      "io.github.fross100.omaplug": "\udb85\udcd9",
       "adna.bar":            "\uf2f2",
       "adna.bar-switch":     "\uf2f2",
       "adna.clock":          "\uf017",
@@ -2104,7 +2104,7 @@ Panel {
             Layout.preferredHeight: Style.space(44)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            text: root.iconFor("omaplug") || "\udb85\udcd9"
+            text: root.iconFor("io.github.fross100.omaplug") || "\udb85\udcd9"
             color: root.contentForeground
             font.family: root.contentFontFamily
             font.pixelSize: Style.space(34)

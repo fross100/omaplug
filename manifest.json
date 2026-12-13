@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "omaplug",
+  "id": "io.github.fross100.omaplug",
   "name": "Plugin Manager",
-  "version": "1.7.7",
+  "version": "1.7.8",
   "author": "Fross",
   "license": "MIT",
   "description": "Manage installed Omarchy plugins: enable/disable, update, install from git, and remove third-party plugins",
