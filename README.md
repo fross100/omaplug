@@ -2,7 +2,7 @@
 
 **A small tool for managing your Omarchy plugins.**
 
-[![Marketplace](https://img.shields.io/badge/Omarchy_Marketplace-listed-blue)](https://plugins.omarchy.org/plugin.html?id=omaplug) [![Verified](https://img.shields.io/badge/Automated_Security_Baseline-verified-brightgreen)](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SECURITY.md#automated-security-baseline) [![hearts](https://stats.ussego.com/api/badges/hearts/omaplug.svg)](https://stats.ussego.com/plugins/omaplug) [![views](https://stats.ussego.com/api/badges/views/omaplug.svg)](https://stats.ussego.com/plugins/omaplug) [![copies](https://stats.ussego.com/api/badges/copies/omaplug.svg)](https://stats.ussego.com/plugins/omaplug)
+[![Marketplace](https://img.shields.io/badge/Omarchy_Marketplace-listed-blue)](https://plugins.omarchy.org/plugin.html?id=io.github.fross100.omaplug) [![Verified](https://img.shields.io/badge/Automated_Security_Baseline-verified-brightgreen)](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SECURITY.md#automated-security-baseline) [![hearts](https://stats.ussego.com/api/badges/hearts/io.github.fross100.omaplug.svg)](https://stats.ussego.com/plugins/io.github.fross100.omaplug) [![views](https://stats.ussego.com/api/badges/views/io.github.fross100.omaplug.svg)](https://stats.ussego.com/plugins/io.github.fross100.omaplug) [![copies](https://stats.ussego.com/api/badges/copies/io.github.fross100.omaplug.svg)](https://stats.ussego.com/plugins/io.github.fross100.omaplug)
 
 Access it right from the Omarchy bar — it gives you a centralized place to view and organize the plugins you have installed. Here are a few things you can use it for:
 
@@ -11,7 +11,7 @@ Access it right from the Omarchy bar — it gives you a centralized place to vie
 - Remove plugins individually, or several in one go.
 - Jump straight to each plugin's repo, or browse the [Omarchy marketplace](https://plugins.omarchy.org).
 
-Omaplug is listed on the marketplace: [plugins.omarchy.org/plugin.html?id=omaplug](https://plugins.omarchy.org/plugin.html?id=omaplug)
+Omaplug is listed on the marketplace: [plugins.omarchy.org/plugin.html?id=io.github.fross100.omaplug](https://plugins.omarchy.org/plugin.html?id=io.github.fross100.omaplug)
 
 ## Screenshots
 
@@ -109,13 +109,13 @@ This editor uses Omarchy's `~/.config/hypr/bindings.lua`, preserves existing bin
 Update Omaplug with Omarchy's plugin command:
 
 ```bash
-omarchy plugin update omaplug
+omarchy plugin update io.github.fross100.omaplug
 ```
 
 Review the changes when prompted, then confirm the update. To accept it automatically, add `--yes`:
 
 ```bash
-omarchy plugin update omaplug --yes
+omarchy plugin update io.github.fross100.omaplug --yes
 ```
 
 ## Remove
@@ -124,7 +124,7 @@ If you enabled the menu shortcut, first turn off **Settings → Show Plugin Mana
 Remove any keyboard shortcuts assigned through Omaplug before uninstalling their plugins.
 
 ```bash
-omarchy plugin remove omaplug
+omarchy plugin remove io.github.fross100.omaplug
 ```
 
 ## Remove manually
@@ -134,10 +134,10 @@ No terminal? No problem — or maybe you just like doing things the hands-on way
 1. Delete the plugin folder:
 
 ```bash
-rm -rf ~/.config/omarchy/plugins/omaplug
+rm -rf ~/.config/omarchy/plugins/io.github.fross100.omaplug
 ```
 
-2. Remove the `"id": "omaplug"` entry from the bar layout in `~/.config/omarchy/shell.json`.
+2. Remove the `"id": "io.github.fross100.omaplug"` entry from the bar layout in `~/.config/omarchy/shell.json`.
 
 3. Restart the shell to apply:
 
