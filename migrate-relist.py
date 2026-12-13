@@ -64,12 +64,16 @@ def replace_entry(entry):
     if isinstance(entry, str):
         return NEW_ID if entry == OLD_ID else entry
     if isinstance(entry, dict):
-        if entry.get("id") == OLD_ID:
-            entry["id"] = NEW_ID
+        # Copy instead of mutating: callers compare the migrated list to the
+        # original to decide whether shell.json needs writing.
+        result = dict(entry)
+        if result.get("id") == OLD_ID:
+            result["id"] = NEW_ID
         for key in ("widgets", "items"):
-            children = entry.get(key)
+            children = result.get(key)
             if isinstance(children, list):
-                entry[key] = [replace_entry(child) for child in children]
+                result[key] = [replace_entry(child) for child in children]
+        return result
     return entry
 
 

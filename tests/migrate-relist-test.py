@@ -94,6 +94,22 @@ class MigrateRelistTest(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(json.loads(self.shell_config.read_text()), config)
 
+    def test_migrates_config_with_only_object_entries(self) -> None:
+        self.write_json(self.shell_config, {
+            "bar": {
+                "layout": {"center": [{"id": OLD_ID, "setting": 3}]},
+                "pluginFolder": {"widgets": [{"id": OLD_ID}]},
+            },
+            "plugins": [{"id": OLD_ID}],
+            "disabledPlugins": [],
+        })
+        result = self.run_migration()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(self.shell_config.read_text())
+        self.assertEqual(config["bar"]["layout"]["center"], [{"id": NEW_ID, "setting": 3}])
+        self.assertEqual(config["bar"]["pluginFolder"]["widgets"], [{"id": NEW_ID}])
+        self.assertEqual(config["plugins"], [{"id": NEW_ID}])
+
     def test_refuses_old_manifest(self) -> None:
         self.write_manifest(self.old, OLD_ID)
         before = self.shell_config.read_text()
