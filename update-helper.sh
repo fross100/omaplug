@@ -107,27 +107,39 @@ for spec in "$@"; do
       failed=$((failed + 1))
       continue
     fi
-    # Validate a throwaway export of the checked commit before the live checkout
-    # changes, so the shell cannot load a candidate that then fails validation.
+    # Validate a complete checkout of the checked commit before the live
+    # checkout changes, so the shell cannot load a candidate that then fails
+    # validation. A worktree has the same files a merge would produce.
     candidate=$(mktemp -d) || {
       write_status $'failed\t'"$id"$'\tcannot create a validation directory'
       failed=$((failed + 1))
       continue
     }
-    if ! git -C "$dir" archive --format=tar "$expected" | tar -x -C "$candidate"; then
+    rmdir -- "$candidate" || {
+      write_status $'failed\t'"$id"$'\tcannot prepare a validation directory'
+      failed=$((failed + 1))
+      continue
+    }
+    if ! git -C "$dir" worktree add --quiet --detach "$candidate" "$expected" >/dev/null 2>&1; then
       rm -rf -- "$candidate"
-      write_status $'failed\t'"$id"$'\tcannot export the checked commit'
+      write_status $'failed\t'"$id"$'\tcannot stage the checked commit'
       failed=$((failed + 1))
       continue
     fi
     if ! out=$(timeout -k 2 60 omarchy plugin validate "$candidate" 2>&1 | { head -c 8000; cat >/dev/null; }; exit "${PIPESTATUS[0]}"); then
       detail=$(one_line "$out")
-      rm -rf -- "$candidate"
+      git -C "$dir" worktree remove --force "$candidate" >/dev/null 2>&1 || {
+        rm -rf -- "$candidate"
+        git -C "$dir" worktree prune >/dev/null 2>&1 || true
+      }
       write_status $'failed\t'"$id"$'\tchecked commit failed validation before install: '"$detail"
       failed=$((failed + 1))
       continue
     fi
-    rm -rf -- "$candidate"
+    git -C "$dir" worktree remove --force "$candidate" >/dev/null 2>&1 || {
+      rm -rf -- "$candidate"
+      git -C "$dir" worktree prune >/dev/null 2>&1 || true
+    }
     if ! git -C "$dir" merge --ff-only "$expected" >/dev/null 2>&1; then
       write_status $'failed\t'"$id"$'\tcannot fast-forward to the checked commit'
       failed=$((failed + 1))
