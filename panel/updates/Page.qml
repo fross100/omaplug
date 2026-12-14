@@ -35,6 +35,7 @@ Item {
   required property string summary
 
   required property var iconFor
+  required property var iconFileFor
   required property var whatsNewUrlFor
 
   signal closeRequested
@@ -270,9 +271,15 @@ Item {
                   color: Presentation.iconColor(updateRow.modelData.name)
 
                   Plugin.IconGlyph {
+                    visible: !updateOwnIcon.visible
                     text: page.iconFor(updateRow.modelData.id) || updateRow.modelData.name.trim().charAt(0).toUpperCase()
                     font.family: page.fontFamily
                     font.pixelSize: Style.font.bodySmall
+                  }
+
+                  Plugin.IconImage {
+                    id: updateOwnIcon
+                    path: page.iconFileFor(updateRow.modelData.id)
                   }
                 }
 

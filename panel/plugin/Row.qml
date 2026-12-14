@@ -27,6 +27,7 @@ Item {
   required property bool updateRunning
   required property string updatingId
   required property string icon
+  required property string iconFile
   required property var knownKinds
   required property color foreground
   required property string fontFamily
@@ -106,9 +107,15 @@ Item {
           color: Presentation.iconColor(pluginRow.modelData.name)
 
           IconGlyph {
+            visible: !ownIcon.visible
             text: pluginRow.icon || pluginRow.modelData.name.trim().charAt(0).toUpperCase()
             font.family: pluginRow.fontFamily
             font.pixelSize: Style.font.bodySmall
+          }
+
+          IconImage {
+            id: ownIcon
+            path: pluginRow.iconFile
           }
         }
 
