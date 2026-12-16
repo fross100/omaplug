@@ -535,7 +535,31 @@ Panel {
     return codePoint >= 0xF0000 && codePoint <= 0x10FFFD ? s.substring(0, 2) : ""
   }
 
+  // A plugin's own icon, from its manifest (see plugin-metadata.sh), keyed by
+  // id: { glyph, file }. Either may be "".
+  property var pluginIcons: ({})
+
+  // The manifest's `icon` is a glyph when it is exactly one Nerd Font glyph;
+  // anything else (an image path included) is not shown as text. The image
+  // path was resolved and checked by plugin-metadata.sh; only its shape is
+  // checked again here.
+  function pluginIconFields(item) {
+    var declared = typeof item.icon === "string" ? item.icon : ""
+    var file = typeof item.iconFile === "string" ? item.iconFile : ""
+    return {
+      glyph: declared !== "" && root.leadingIconGlyph(declared) === declared ? declared : "",
+      file: /^\/[^\n\r\t]*\.(svg|png)$/i.test(file) ? file : ""
+    }
+  }
+
+  function iconFileFor(id) {
+    var own = root.pluginIcons[id]
+    return own && own.file ? own.file : ""
+  }
+
   function iconFor(id) {
+    var own = root.pluginIcons[id]
+    if (own && own.glyph) return own.glyph
     var map = {
       "io.github.fross100.omaplug": "\udb85\udcd9",
       "adna.bar":            "\uf2f2",
@@ -1602,14 +1626,8 @@ Panel {
     })
     pluginRows = rows
     root.mergeMarketplaceMetadata(root.marketplaceMap)
-    root.pluginManifestProcess.command = ["bash", "-c",
-      "for base in \"$0/shell/plugins\" \"$HOME/.config/omarchy/plugins\"; do "
-      + "[ -d \"$base\" ] || continue; "
-      + "firstParty=false; [[ \"$base\" == \"$0/shell/plugins\" ]] && firstParty=true; "
-      + "find -L \"$base\" -maxdepth 4 -type f '(' -name manifest.json -o -name '*.manifest.json' ')' -print0 "
-      + "| while IFS= read -r -d '' file; do jq -c --argjson firstParty \"$firstParty\" "
-      + "'{id,name,version,author,description,kinds,firstParty:$firstParty,basedOn:(.basedOn // null)}' \"$file\"; done; "
-      + "done",
+    root.pluginManifestProcess.command = ["bash",
+      decodeURIComponent(String(Qt.resolvedUrl("plugin-metadata.sh")).replace(/^file:\/\//, "")),
       Quickshell.env("OMARCHY_PATH")]
     root.pluginManifestProcess.running = true
     root.scanPluginRepos()
@@ -1627,13 +1645,18 @@ Panel {
 
   function applyPluginMetadata(text) {
     var metadata = {}
+    var icons = {}
     var lines = String(text || "").trim().split("\n")
     for (var i = 0; i < lines.length; i++) {
       try {
         var item = JSON.parse(lines[i])
-        if (item && item.id) metadata[String(item.id)] = item
+        if (item && item.id) {
+          metadata[String(item.id)] = item
+          icons[String(item.id)] = root.pluginIconFields(item)
+        }
       } catch (e) { }
     }
+    root.pluginIcons = icons
     var rows = []
     if (root.pluginRows.length === 0) {
       for (var id in metadata) {
@@ -2487,6 +2510,7 @@ Panel {
             updateRunning: root.updateDetachedRunning
             updatingId: root.updatingId
             icon: root.iconFor(pluginRow.modelData.id)
+            iconFile: root.iconFileFor(pluginRow.modelData.id)
             knownKinds: root.knownKinds
             foreground: root.contentForeground
             fontFamily: root.contentFontFamily
@@ -2617,6 +2641,7 @@ Panel {
       bulkReady: root.bulkUpdateScope === "all" || !root.marketplaceFetching
       summary: root.updateSummary
       iconFor: root.iconFor
+      iconFileFor: root.iconFileFor
       whatsNewUrlFor: root.whatsNewUrlFor
 
       onCloseRequested: root.updatesPageOpen = false

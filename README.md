@@ -84,6 +84,20 @@ Forks that keep their own repository URL can still credit the upstream project. 
 
 The row then reads `by Mystical89 ↗ · based on AlexMedela ↗`: the first link opens the fork owner on GitHub, the second opens the upstream repository. `basedOn.url` is only linkified when it is an `https://github.com/<owner>/<repo>` URL. Without `basedOn`, the row is unchanged.
 
+## Plugin icons
+
+A plugin can choose its own icon in Omaplug's lists. Add an optional `icon` to its `manifest.json`, either one Nerd Font glyph or an `.svg` / `.png` inside the plugin folder:
+
+```json
+"icon": ""
+```
+
+```json
+"icon": "assets/logo.svg"
+```
+
+Without `icon`, Omaplug uses the first of `icon.svg`, `icon.png`, `assets/icon.svg` or `assets/icon.png` it finds in the plugin folder. An image must stay inside the plugin folder and be at most 256 KiB. Plugins with neither keep Omaplug's built-in icon or their initial.
+
 ## Install
 
 ```bash
