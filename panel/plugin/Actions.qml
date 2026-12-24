@@ -39,50 +39,38 @@ ColumnLayout {
     // Active bar options cannot be disabled directly. Their reduced opacity
     // mirrors the native-toggle guard while still allowing disabled plugins
     // to be enabled from this row.
-    Item {
+    // ToggleSwitch supplies the focus ring, knob transition and clickable
+    // track; the keyboard and Accessible bindings make it a real checkbox.
+    ToggleSwitch {
       id: toggle
 
-      readonly property bool checked: actions.pluginEnabled
       readonly property bool canToggle: actions.plugin.canDisable || !checked
-      readonly property int trackHeight: Math.max(22, Math.round(Style.spacing.controlHeight * 0.55))
-      readonly property int trackWidth: Math.round(trackHeight * 1.9)
-      readonly property int knobSize: Math.max(6, Math.round(trackHeight * 0.72))
-      readonly property int inset: Math.max(1, Math.round((trackHeight - knobSize) / 2))
 
-      implicitWidth: trackWidth
-      implicitHeight: trackHeight
-      opacity: canToggle ? 1 : 0.4
+      checked: actions.pluginEnabled
+      interactive: toggle.canToggle
+      hasCursor: toggle.activeFocus
+      foreground: actions.foreground
+      accent: Commons.Color.accent
+      opacity: toggle.canToggle ? 1 : 0.4
       Layout.alignment: Qt.AlignVCenter
+      activeFocusOnTab: toggle.canToggle
+      Accessible.role: Accessible.CheckBox
+      Accessible.name: (toggle.checked ? "Disable " : "Enable ")
+        + (actions.plugin.name || actions.plugin.id)
+      Accessible.description: toggle.checked ? "Plugin is enabled" : "Plugin is disabled"
+      Accessible.checkable: true
+      Accessible.checked: toggle.checked
+      Accessible.focusable: toggle.canToggle
 
-      Rectangle {
-        width: toggle.trackWidth
-        height: toggle.trackHeight
-        radius: Style.cornerRadius > 0 ? height / 2 : 0
-        color: toggle.checked
-          ? Commons.Color.accent
-          : Style.normalFillFor(actions.foreground, Commons.Color.accent)
-        Behavior on color { ColorAnimation { duration: 120 } }
-
-        Rectangle {
-          width: toggle.knobSize
-          height: toggle.knobSize
-          radius: Style.cornerRadius > 0 ? height / 2 : 0
-          x: toggle.checked ? toggle.trackWidth - width - toggle.inset : toggle.inset
-          anchors.verticalCenter: parent.verticalCenter
-          color: toggle.checked ? Commons.Color.background : Qt.darker(actions.foreground, 1.25)
-          Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-          Behavior on color { ColorAnimation { duration: 120 } }
-        }
+      function trigger() {
+        if (!toggle.canToggle) return
+        Qt.callLater(function() { actions.enabledChangeRequested(!toggle.checked) })
       }
 
-      MouseArea {
-        anchors.fill: parent
-        cursorShape: toggle.canToggle ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: {
-          if (!toggle.canToggle) return
-          Qt.callLater(function() { actions.enabledChangeRequested(!toggle.checked) })
-        }
-      }
+      onToggled: toggle.trigger()
+      Keys.onSpacePressed: toggle.trigger()
+      Keys.onReturnPressed: toggle.trigger()
+      Keys.onEnterPressed: toggle.trigger()
     }
 
     Button {
@@ -118,6 +106,10 @@ ColumnLayout {
       Layout.minimumHeight: actions.menuWidth
       Layout.maximumHeight: actions.menuWidth
       Layout.alignment: Qt.AlignVCenter
+      foreground: actions.foreground
+      focusable: true
+      Accessible.role: Accessible.Button
+      Accessible.name: "Open " + (actions.plugin.name || actions.plugin.id) + " panel"
       onClicked: actions.openPanelRequested(actions.plugin.id)
     }
 
@@ -143,6 +135,9 @@ ColumnLayout {
       Layout.minimumHeight: actions.menuWidth
       Layout.maximumHeight: actions.menuWidth
       Layout.alignment: Qt.AlignVCenter
+      focusable: true
+      Accessible.role: Accessible.Button
+      Accessible.name: "More actions for " + (actions.plugin.name || actions.plugin.id)
       onClicked: actions.menuRequested(menuButton, 0, menuButton.height)
     }
   }
@@ -172,6 +167,9 @@ ColumnLayout {
       horizontalPadding: 0
       verticalPadding: Style.space(3)
       Layout.fillWidth: true
+      focusable: true
+      Accessible.role: Accessible.Button
+      Accessible.name: "Open source repository for " + (actions.plugin.name || actions.plugin.id)
       onClicked: actions.sourceRequested(actions.plugin.sourceKey)
     }
   }

@@ -31,7 +31,11 @@ Item {
   signal openUrlRequested(string url)
 
   visible: open
-  onOpenChanged: if (open) settingsKeys.forceActiveFocus()
+  onOpenChanged: if (open) Qt.callLater(page.focusPage)
+
+  function focusPage() {
+    if (page.open) settingsKeys.forceActiveFocus()
+  }
 
   MouseArea { anchors.fill: parent }
   PanelKeyCatcher {
@@ -58,6 +62,9 @@ Item {
         font.bold: true
       }
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: text !== "" ? text : tooltipText
         text: "Back"
         foreground: page.foreground
         accent: Commons.Color.accent
@@ -151,6 +158,9 @@ Item {
         horizontalAlignment: Text.AlignRight
       }
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: text !== "" ? text : tooltipText
         text: "Release notes"
         foreground: page.foreground
         accent: Commons.Color.accent

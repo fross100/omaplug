@@ -37,7 +37,12 @@ Item {
       // Never inherit a stale drag/selection look from a previous visit:
       // the board always opens in a clean, unselected state.
       cancelDrag()
+      Qt.callLater(board.focusPage)
     }
+  }
+
+  function focusPage() {
+    if (board.open) board.forceActiveFocus()
   }
 
   focus: true
@@ -122,6 +127,9 @@ Item {
       }
 
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: text !== "" ? text : tooltipText
         text: "Back"
         tooltipText: "Back to plugin list"
         bordered: true
@@ -243,6 +251,20 @@ Item {
                 // Fixed height: the drop line is an overlay and never
                 // changes delegate geometry, so the list stays still.
                 height: Style.space(34)
+                activeFocusOnTab: true
+                Accessible.role: Accessible.ListItem
+                Accessible.name: widgetName + ", position " + (index + 1) + " of " + sectionList.count
+                Accessible.description: "Use Up and Down to reorder, or drag to move between sections"
+                Keys.onUpPressed: function(event) {
+                  if (board.dragId !== "" || index <= 0) return
+                  event.accepted = true
+                  board.dropRequested(widgetId, column.section, index - 1)
+                }
+                Keys.onDownPressed: function(event) {
+                  if (board.dragId !== "" || index >= sectionList.count - 1) return
+                  event.accepted = true
+                  board.dropRequested(widgetId, column.section, index + 1)
+                }
 
                 Rectangle {
                   id: chipCard
@@ -251,10 +273,12 @@ Item {
                   color: chip.isDragged
                     ? Util.alpha(Commons.Color.accent, 0.25)
                     : Style.normalFillFor(board.foreground, Commons.Color.accent)
-                  border.color: chip.isDragged
+                  border.color: chip.activeFocus
                     ? Commons.Color.accent
-                    : Util.alpha(board.foreground, 0.15)
-                  border.width: 1
+                    : chip.isDragged
+                      ? Commons.Color.accent
+                      : Util.alpha(board.foreground, 0.15)
+                  border.width: chip.activeFocus ? 2 : 1
                   opacity: chip.isDragged ? 0.55 : 1.0
 
                   RowLayout {
@@ -301,6 +325,7 @@ Item {
                     property bool dragging: false
 
                     onPressed: function(mouse) {
+                      chip.forceActiveFocus()
                       pressX = mouse.x
                       pressY = mouse.y
                       dragging = false

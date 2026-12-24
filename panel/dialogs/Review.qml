@@ -164,6 +164,9 @@ Rectangle {
         Item { Layout.fillWidth: true }
 
         Button {
+          focusable: true
+          Accessible.role: Accessible.Button
+          Accessible.name: text !== "" ? text : tooltipText
           bordered: true
           borderSpec: Border.controlSpec("normal", foreground, accent)
           text: dialog.result !== "" ? "Close" : "Cancel"
@@ -178,6 +181,9 @@ Rectangle {
         }
 
         Button {
+          focusable: true
+          Accessible.role: Accessible.Button
+          Accessible.name: text !== "" ? text : tooltipText
           bordered: true
           borderSpec: Border.controlSpec("normal", foreground, accent)
           text: dialog.running ? "Installing…" : "Review"

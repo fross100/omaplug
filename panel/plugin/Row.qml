@@ -17,9 +17,11 @@ Item {
   required property var marketplaceEntry
   required property bool marketplaceUnavailable
   required property string localCommit
+  required property bool localDirty
   required property string repoUrl
   required property bool repoKnown
   required property string updateState
+  required property string updateDetail
   required property bool removeSelectMode
   required property bool selectedForRemoval
   required property bool removingPlugin
@@ -45,8 +47,11 @@ Item {
   readonly property bool commitKnown: snapshotCommit !== "" && localCommit !== ""
   readonly property bool commitMatches: commitKnown && snapshotCommit === localCommit
   readonly property bool verified: listed && marketplaceEntry.verified === true && commitMatches
+    && !localDirty && updateState !== "LOCAL_CHANGES"
+  readonly property bool modified: listed && marketplaceEntry.verified === true && commitMatches
+    && (localDirty || updateState === "LOCAL_CHANGES")
   readonly property bool updateUnverified: listed && (
-    (!verified && marketplaceEntry.snapshotStatus === "update-unverified")
+    (!verified && !modified && marketplaceEntry.snapshotStatus === "update-unverified")
     || (marketplaceEntry.verified === true && commitKnown && !commitMatches))
   readonly property string authorUrl: modelData.firstParty ? "" : Presentation.authorUrl(repoUrl)
   readonly property string basedOnAuthor: String(modelData.basedOnAuthor || "")
@@ -78,6 +83,10 @@ Item {
       spacing: Style.space(10)
 
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: pluginRow.selectedForRemoval
+          ? "Deselect plugin for removal" : "Select plugin for removal"
         visible: pluginRow.removeSelectMode
         text: pluginRow.selectedForRemoval ? "\uf14a" : "\uf0c8"
         tooltipText: "Select plugin for removal"
@@ -96,6 +105,15 @@ Item {
         Layout.preferredWidth: Style.space(28)
         Layout.preferredHeight: Style.space(28)
         Layout.alignment: Qt.AlignVCenter
+
+        ToolTip.text: pluginRow.updateDetail !== ""
+          ? "Update check: " + pluginRow.updateDetail.replace(/-/g, " ") : ""
+        ToolTip.visible: iconHover.hovered && pluginRow.updateDetail !== ""
+        ToolTip.delay: 400
+
+        HoverHandler {
+          id: iconHover
+        }
 
         Rectangle {
           x: 0
@@ -120,13 +138,15 @@ Item {
         }
 
         Rectangle {
-          visible: pluginRow.updateState === "UPDATE"
+          visible: ["UPDATE", "ERROR", "LOCAL_CHANGES", "LOCAL"].indexOf(pluginRow.updateState) !== -1
           x: -2
           y: -2
           width: 8
           height: 8
           radius: 4
-          color: Commons.Color.accent
+          color: pluginRow.updateState === "ERROR" ? Commons.Color.urgent
+            : pluginRow.updateState === "UPDATE" ? Commons.Color.accent
+            : Qt.darker(pluginRow.foreground, 1.8)
           border.color: pluginRow.foreground
           border.width: 1
           z: 1
@@ -187,7 +207,7 @@ Item {
             radius: height / 2
             implicitWidth: badgeContent.implicitWidth + Style.space(10)
             implicitHeight: Style.space(16)
-            color: pluginRow.updateUnverified
+            color: pluginRow.updateUnverified || pluginRow.modified
               ? Qt.rgba(0.85, 0.65, 0.13, 0.18)
               : pluginRow.verified
                 ? Util.alpha(Commons.Color.accent, 0.18)
@@ -199,10 +219,10 @@ Item {
               spacing: Style.space(3)
 
               Text {
-                visible: pluginRow.verified && !pluginRow.updateUnverified && !pluginRow.marketplaceUnavailable
-                text: "\uf058"
+                visible: (pluginRow.verified || pluginRow.modified) && !pluginRow.updateUnverified && !pluginRow.marketplaceUnavailable
+                text: pluginRow.modified ? "\uf071" : "\uf058"
                 textFormat: Text.PlainText
-                color: Commons.Color.accent
+                color: pluginRow.modified ? Qt.hsla(0.12, 0.75, 0.55, 1) : Commons.Color.accent
                 font.family: pluginRow.fontFamily
                 font.pixelSize: Style.font.caption - 1
                 anchors.verticalCenter: parent.verticalCenter
@@ -219,9 +239,13 @@ Item {
               }
 
               Text {
-                text: pluginRow.marketplaceUnavailable ? "Unavailable" : pluginRow.updateUnverified ? "Update Unverified" : pluginRow.verified ? "Verified" : "Unverified"
+                text: pluginRow.marketplaceUnavailable ? "Unavailable"
+                  : pluginRow.updateUnverified ? "Update Unverified"
+                  : pluginRow.modified ? "Modified"
+                  : pluginRow.verified ? "Verified" : "Unverified"
                 textFormat: Text.PlainText
-                color: pluginRow.updateUnverified ? Qt.hsla(0.12, 0.75, 0.55, 1)
+                color: pluginRow.updateUnverified || pluginRow.modified
+                  ? Qt.hsla(0.12, 0.75, 0.55, 1)
                   : pluginRow.verified ? Commons.Color.accent
                   : Qt.darker(pluginRow.foreground, 2.0)
                 font.family: pluginRow.fontFamily
@@ -282,7 +306,12 @@ Item {
             color: pluginRow.authorUrl !== "" ? Commons.Color.accent : Qt.darker(pluginRow.foreground, 2.0)
             font.family: pluginRow.fontFamily
             font.pixelSize: Style.font.caption
-            font.underline: authorHover.hovered && pluginRow.authorUrl !== ""
+            font.underline: (authorHover.hovered || activeFocus) && pluginRow.authorUrl !== ""
+            activeFocusOnTab: pluginRow.authorUrl !== ""
+            Accessible.role: Accessible.Link
+            Accessible.name: "Author " + pluginRow.modelData.author
+            Keys.onReturnPressed: if (pluginRow.authorUrl !== "") pluginRow.openUrlRequested(pluginRow.authorUrl)
+            Keys.onSpacePressed: if (pluginRow.authorUrl !== "") pluginRow.openUrlRequested(pluginRow.authorUrl)
 
             ToolTip.text: Presentation.tooltipText(pluginRow.authorUrl !== "" ? pluginRow.authorUrl : ("by " + pluginRow.modelData.author))
             ToolTip.visible: authorHover.hovered
@@ -310,7 +339,12 @@ Item {
             color: Commons.Color.accent
             font.family: pluginRow.fontFamily
             font.pixelSize: Style.font.caption
-            font.underline: basedOnHover.hovered
+            font.underline: basedOnHover.hovered || activeFocus
+            activeFocusOnTab: pluginRow.basedOnAuthor !== "" && pluginRow.basedOnUrl !== ""
+            Accessible.role: Accessible.Link
+            Accessible.name: "Based on " + pluginRow.basedOnAuthor
+            Keys.onReturnPressed: if (pluginRow.basedOnUrl !== "") pluginRow.openUrlRequested(pluginRow.basedOnUrl)
+            Keys.onSpacePressed: if (pluginRow.basedOnUrl !== "") pluginRow.openUrlRequested(pluginRow.basedOnUrl)
 
             ToolTip.text: pluginRow.basedOnUrl
             ToolTip.visible: basedOnHover.hovered

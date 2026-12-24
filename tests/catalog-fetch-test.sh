@@ -16,6 +16,7 @@ grep -Fq '!Array.isArray(catalog.plugins)' "$PANEL"
 grep -Fq -- '--max-filesize 67108864' "$HELPER"
 grep -Fq -- '--etag-compare' "$HELPER"
 grep -Fq -- '--etag-save' "$HELPER"
+grep -Fq -- '--skip-unchanged' "$HELPER"
 
 if grep -Fq 'head -c 4194304' "$PANEL"; then
   printf 'FAIL: marketplace fetch must reject oversized catalogs, not truncate them\n' >&2
@@ -113,6 +114,13 @@ jq -e '.plugins | length == 1' <<< "$second" >/dev/null
 jq -e '.plugins | length == 1' "$CACHE2/omaplug/catalog.v1.json" >/dev/null
 test "$(wc -l < "$CURL_LOG")" -eq 2
 test "$(grep -Fc -- '--etag-compare' "$CURL_LOG")" -eq 1
+
+# The panel's unchanged fast path: a 304 with a cached copy prints nothing and
+# succeeds, so the already-loaded catalog map can be kept without re-parsing.
+unchanged=$(XDG_CACHE_HOME="$CACHE2" PATH="$STUB_DIR:$PATH" bash "$HELPER" \
+  https://example.invalid/catalog.json --skip-unchanged)
+test -z "$unchanged"
+test "$(wc -l < "$CURL_LOG")" -eq 3
 
 # A 304 without a cache to serve must fail instead of printing nothing.
 rm -f "$CACHE2/omaplug/catalog.v1.json"

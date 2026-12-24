@@ -2,7 +2,17 @@
 
 set -euo pipefail
 
-CATALOG_URL=${1:-https://plugins.omarchy.org/catalog.json}
+CATALOG_URL=""
+SKIP_UNCHANGED=0
+for arg in "$@"; do
+  case $arg in
+    --skip-unchanged) SKIP_UNCHANGED=1 ;;
+    *)
+      if [[ -z $CATALOG_URL ]]; then CATALOG_URL=$arg; fi
+      ;;
+  esac
+done
+CATALOG_URL=${CATALOG_URL:-https://plugins.omarchy.org/catalog.json}
 
 # The catalog is served gzipped (18 MB -> 2.4 MB), but curl's --max-filesize
 # counts compressed bytes, so the decompressed payload is capped here too.
@@ -33,6 +43,7 @@ status=$(curl "${CURL_ARGS[@]}" "$CATALOG_URL")
 if [[ $status == 304 ]]; then
   [[ -s $CACHE_FILE ]] ||
     { printf 'catalog cache is missing for a 304\n' >&2; exit 1; }
+  (( SKIP_UNCHANGED )) && exit 0
   cat -- "$CACHE_FILE"
   exit 0
 fi

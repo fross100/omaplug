@@ -12,6 +12,7 @@ import "panel/Presentation.js" as Presentation
 import "panel/dialogs" as Dialogs
 import "panel/layout" as Arrange
 import "panel/plugin" as Plugin
+import "panel/shortcuts" as Shortcuts
 import "panel/updates" as Updates
 import "panel/settings" as Settings
 
@@ -48,6 +49,7 @@ Panel {
   property Process pluginConfigProcess: Process {
     onExited: function(exitCode) {
       if (exitCode === 0) root.applyPluginConfig(pluginConfigStdout.text)
+      root.runQueuedRefresh()
     }
     stdout: StdioCollector { id: pluginConfigStdout; waitForEnd: true }
   }
@@ -55,6 +57,7 @@ Panel {
     onExited: function(exitCode) {
       if (exitCode === 0) root.applyPluginList(pluginListStdout.text)
       else root.pluginRows = []
+      root.runQueuedRefresh()
     }
     stdout: StdioCollector {
       id: pluginListStdout
@@ -70,6 +73,7 @@ Panel {
   property Process pluginManifestProcess: Process {
     onExited: function(exitCode) {
       if (exitCode === 0) root.applyPluginMetadata(pluginManifestStdout.text)
+      root.runQueuedRefresh()
     }
     stdout: StdioCollector {
       id: pluginManifestStdout
@@ -77,10 +81,10 @@ Panel {
     }
   }
 
-  // Git remote URLs for updatable plugins, keyed by sourceKey. Filled by a
-  // background `git remote get-url` scan so each row can offer a repo link.
+  // Git remote URLs, commit and dirty state for git-managed plugins, keyed
+  // by folder name. Filled by plugin-metadata.py alongside the manifest data.
   property var pluginRepos: ({})
-  property bool reposScanning: false
+  property bool refreshQueued: false
 
   // Marketplace listing info keyed by plugin id: { verified, snapshotCommit,
   // snapshotStatus }. Fetched from the public catalog so rows can show a
@@ -88,13 +92,16 @@ Panel {
   property var marketplaceMap: ({})
   property bool marketplaceFetching: false
   property bool marketplaceFetchFailed: false
+  property bool marketplaceLoaded: false
   property string marketplaceFetchedAt: ""
   property string marketplaceHelperPath: ""
 
-  // Local HEAD commit for every git-managed plugin dir, keyed by folder name.
-  // Filled alongside the repo remote scan so rows can compare the installed
-  // code against the marketplace listing's snapshot-checked commit.
+  // Local HEAD commit and dirty state for every git-managed plugin dir,
+  // keyed by folder name. Filled by the metadata scan alongside the git
+  // remote so rows can compare installed code against the marketplace
+  // snapshot and never call a locally modified checkout Verified.
   property var pluginCommits: ({})
+  property var pluginDirty: ({})
 
   function marketplaceEntry(id) {
     return root.marketplaceMap[String(id)] || null
@@ -216,8 +223,9 @@ Panel {
   readonly property string updateAllHeaderText: root.updateDetachedRunning ? "Updating\u2026"
     : root.checkingUpdates || !root.bulkUpdateReady ? "Checking\u2026"
     : root.bulkUpdateKeys.length > 0 ? root.bulkUpdateLabel + " (" + root.bulkUpdateKeys.length + ")"
-    : root.updateCheckHasRun ? "Up to date"
-    : "Check for updates"
+    : root.updateCheckHasRun
+      ? (root.pendingUpdateCount > 0 ? "No updates in scope" : "Up to date")
+      : "Check for updates"
   readonly property string updateAllHeaderTooltip: root.updateDetachedRunning
     ? "An update run is already in progress"
     : root.checkingUpdates || !root.bulkUpdateReady ? "Checking every installed plugin for updates\u2026"
@@ -277,6 +285,7 @@ Panel {
 
   // Update checking state, keyed by the plugin folder name (sourceKey).
   property var updateStates: ({})
+  property var updateDetails: ({})
   property var incomingCommits: ({})
   property bool checkingUpdates: false
   property bool updatingAll: false
@@ -304,9 +313,10 @@ Panel {
   property bool updateAwaitingStart: false
   property string updateExpectedJobId: ""
   property string updateProbePid: ""
-  property int updateDeadProbeCount: 0
+  property string updateProbedPid: ""
   // Full-page "check for updates" view (replaces the header inline progress).
   property bool updatesPageOpen: false
+  property bool shortcutsPageOpen: false
   property bool settingsPageOpen: false
   property bool menuEntryEnabled: false
   property string menuEntryStatus: ""
@@ -355,7 +365,7 @@ Panel {
   // via mktemp (XDG_RUNTIME_DIR) so the helper can truncate it without
   // following an attacker-controlled symlink. The plugin is installed but
   // not enabled by default — user must enable manually after reviewing.
-  property string installStatusPath: ""
+  readonly property string installStatusPath: root.updateStateRoot + "/install.status"
   property bool installDetachedRunning: false
 
   // Plugin removal state. Each row gets a trash button for a single remove, and
@@ -378,19 +388,139 @@ Panel {
   // Right-click context menu on a main-page row.
   property bool rowMenuOpen: false
   property bool shortcutDialogOpen: false
+  property bool shortcutCaptureActive: false
+  property bool shortcutCaptureWanted: false
   property string shortcutPluginId: ""
   property string shortcutPluginName: ""
   property string shortcutSaved: ""
   property string shortcutResult: ""
   property string shortcutPending: ""
+  // Assigned shortcuts keyed by plugin id, read from bindings.lua for the
+  // keyboard-shortcut tab and kept current after each dialog action.
+  property var pluginShortcuts: ({})
+  property bool shortcutsLoading: false
+  property string shortcutsError: ""
+
+  function refreshShortcuts() {
+    if (root.shortcutListProcess.running) return
+    root.shortcutsLoading = true
+    root.shortcutsError = ""
+    root.shortcutListProcess.command = ["python3",
+      decodeURIComponent(String(Qt.resolvedUrl("shortcut.py")).replace(/^file:\/\//, "")),
+      "list"]
+    root.shortcutListProcess.running = true
+  }
+
+  property Process shortcutListProcess: Process {
+    stdout: StdioCollector { id: shortcutListOutput; waitForEnd: true }
+    onExited: function(exitCode) {
+      root.shortcutsLoading = false
+      var data = null
+      try { data = JSON.parse(String(shortcutListOutput.text || "")) } catch (e) {}
+      if (exitCode === 0 && data && data.shortcuts && typeof data.shortcuts === "object") {
+        root.pluginShortcuts = data.shortcuts
+        root.shortcutsError = ""
+        return
+      }
+      root.shortcutsError = data && data.error
+        ? String(data.error) : "Could not read keyboard shortcuts."
+    }
+  }
+  onShortcutsPageOpenChanged: {
+    if (root.shortcutsPageOpen) root.refreshShortcuts()
+  }
+  onShortcutDialogOpenChanged: {
+    if (!root.shortcutDialogOpen) {
+      root.stopShortcutCapture()
+      Qt.callLater(root.restorePageFocus)
+    }
+  }
+
+  function shortcutScriptPath() {
+    return decodeURIComponent(String(Qt.resolvedUrl("shortcut.py")).replace(/^file:\/\//, ""))
+  }
+
+  // Enter a Hyprland submap while recording: it suppresses every global
+  // binding, including Lua binds that ignore the Wayland shortcuts inhibitor.
+  function startShortcutCapture() {
+    if (root.shortcutCaptureProcess.running) return
+    if (root.shortcutCaptureActive) {
+      root.shortcutDialogOpen = true
+      root.runShortcutAction("status", "")
+      return
+    }
+    root.shortcutCaptureProcess.action = "start"
+    root.shortcutCaptureProcess.command = ["python3", root.shortcutScriptPath(), "capture-start"]
+    root.shortcutCaptureProcess.running = true
+  }
+
+  function stopShortcutCapture() {
+    root.shortcutCaptureWanted = false
+    if (root.shortcutCaptureProcess.running || !root.shortcutCaptureActive) return
+    root.shortcutCaptureProcess.action = "stop"
+    root.shortcutCaptureProcess.command = ["python3", root.shortcutScriptPath(), "capture-stop"]
+    root.shortcutCaptureProcess.running = true
+  }
+
+  property Process shortcutCaptureProcess: Process {
+    property string action: ""
+    stdout: StdioCollector { id: shortcutCaptureOutput; waitForEnd: true }
+    onExited: function(exitCode) {
+      var data = null
+      try { data = JSON.parse(String(shortcutCaptureOutput.text || "")) } catch (e) {}
+      if (action === "start") {
+        root.shortcutCaptureActive = exitCode === 0
+        if (exitCode === 0) {
+          if (root.shortcutCaptureWanted) {
+            root.shortcutDialogOpen = true
+            root.runShortcutAction("status", "")
+          } else {
+            root.stopShortcutCapture()
+          }
+        } else {
+          root.shortcutCaptureWanted = false
+          var message = data && data.error ? String(data.error) : "Could not start shortcut capture."
+          root.shortcutsError = message
+          console.warn("shortcut capture failed:", message)
+        }
+        return
+      }
+      root.shortcutCaptureActive = false
+      if (root.shortcutCaptureWanted && root.opened) root.startShortcutCapture()
+      else root.shortcutCaptureWanted = false
+    }
+  }
+
+  function restorePageFocus() {
+    if (!root.opened) return
+    if (root.shortcutsPageOpen) {
+      shortcutsPage.focusPage()
+      return
+    }
+    if (root.updatesPageOpen) {
+      updatesPage.focusPage()
+      return
+    }
+    if (root.settingsPageOpen) {
+      settingsPage.focusPage()
+      return
+    }
+    if (root.layoutPageOpen) {
+      layoutPage.focusPage()
+      return
+    }
+    keyCatcher.forceActiveFocus()
+  }
 
   function openShortcut(id, name) {
     if (shortcutProcess.running) return
     root.shortcutPluginId = id
     root.shortcutPluginName = name
     root.shortcutSaved = ""
-    root.shortcutDialogOpen = true
-    root.runShortcutAction("status", "")
+    root.shortcutResult = ""
+    root.shortcutPending = ""
+    root.shortcutCaptureWanted = true
+    root.startShortcutCapture()
   }
 
   function runShortcutAction(action, combination) {
@@ -398,8 +528,7 @@ Panel {
     root.shortcutResult = ""
     root.shortcutPending = ""
     shortcutProcess.action = action
-    shortcutProcess.command = ["python3",
-      decodeURIComponent(String(Qt.resolvedUrl("shortcut.py")).replace(/^file:\/\//, "")),
+    shortcutProcess.command = ["python3", root.shortcutScriptPath(),
       action, root.shortcutPluginId, combination]
     shortcutProcess.running = true
   }
@@ -413,8 +542,15 @@ Panel {
         root.shortcutResult = data.error || data.message || "Shortcut operation failed."
         root.shortcutPending = exitCode === 0 ? (data.pendingShortcut || "") : ""
         if (exitCode === 0) {
-          if (action === "status" || action === "save" || action === "replace" || action === "remove")
+          if (action === "status" || action === "save" || action === "replace" || action === "remove") {
             root.shortcutSaved = data.shortcut || ""
+            var nextShortcuts = {}
+            for (var id in root.pluginShortcuts) nextShortcuts[id] = root.pluginShortcuts[id]
+            var saved = typeof data.shortcut === "string" ? data.shortcut : ""
+            if (saved !== "") nextShortcuts[root.shortcutPluginId] = saved
+            else delete nextShortcuts[root.shortcutPluginId]
+            root.pluginShortcuts = nextShortcuts
+          }
         }
       } catch (error) {
         root.shortcutResult = "Could not manage the shortcut. Check that Hyprland is running."
@@ -460,7 +596,6 @@ Panel {
       root.installRunning = false
       root.installFailed = true
       root.installResult = "Install timed out"
-      root.installStatusPath = ""
     }
   }
 
@@ -621,6 +756,18 @@ Panel {
     return p.updatable && root.pluginRepos[String(p.sourceKey)] !== undefined
   })
 
+  // Enabled plugins whose kind can be opened with a shortcut.
+  readonly property var shortcutRows: root.pluginRows.filter(function(p) {
+    if (!root.pluginEnabled(p.id)) return false
+    var kinds = String(p.kinds || "").split(",")
+    for (var i = 0; i < kinds.length; i++) {
+      var kind = kinds[i].trim()
+      if (kind === "bar-widget" || kind === "panel" || kind === "overlay" || kind === "menu")
+        return true
+    }
+    return false
+  })
+
   function updateErrorSuffix(count) {
     return count > 0 ? " (" + count + " error" + (count === 1 ? "" : "s") + ")" : ""
   }
@@ -740,27 +887,6 @@ Panel {
     Qt.callLater(function() { root.removeNext() })
   }
 
-  // Reads `git remote get-url origin` and `git rev-parse HEAD` for every
-  // git-managed plugin dir and fills pluginRepos / pluginCommits (keyed by
-  // folder name) so each row can offer a repo link and compare its installed
-  // code against the marketplace listing snapshot.
-  function scanPluginRepos() {
-    var dir = (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy/plugins"
-    if (root.reposScanning) return
-    root.reposScanning = true
-    var script = ""
-      + "dirs=\"$0\"\n"
-      + "{ for d in \"$dirs\"/*/; do\n"
-      + "  [ -d \"$d/.git\" ] || continue\n"
-      + "  id=$(basename \"$d\")\n"
-      + "  url=$(git -C \"$d\" remote get-url origin 2>/dev/null)\n"
-      + "  sha=$(git -C \"$d\" rev-parse HEAD 2>/dev/null)\n"
-      + "  [ -n \"$url$sha\" ] && echo \"$id|$url|$sha\"\n"
-      + "done; } | { head -c 16384; cat >/dev/null; }"
-    repoScanProcess.command = ["bash", "-c", script, dir]
-    repoScanProcess.running = true
-  }
-
   function repoUrlFor(sourceKey) {
     return root.pluginRepos[sourceKey] || ""
   }
@@ -832,7 +958,7 @@ Panel {
     root.updateCheckSeen = {}
     root.checkWatchdog.restart()
     updateCheckProcess.command = helper === root.autoCheckCoordinatorPath
-      ? ["bash", helper, dir]
+      ? ["bash", helper, dir, String(root.autoCheckIntervalHours * 3600)]
       : ["python3", root.runtimeStatePath, "check-manual", dir]
     updateCheckProcess.running = true
   }
@@ -873,6 +999,12 @@ Panel {
     for (var k in root.updateStates) st[k] = root.updateStates[k]
     st[key] = state
     root.updateStates = st
+    if (state !== "CHECK") {
+      var details = {}
+      for (var d in root.updateDetails) details[d] = root.updateDetails[d]
+      details[key] = String(parts[3] || "").trim().slice(0, 200)
+      root.updateDetails = details
+    }
 
     if (parts.length > 2 && parts[2] !== "") {
       var repos = {}
@@ -913,10 +1045,16 @@ Panel {
     root.checkingUpdates = false
     var states = {}
     for (var oldKey in root.updateStates) states[oldKey] = root.updateStates[oldKey]
+    var details = {}
+    for (var oldDetail in root.updateDetails) details[oldDetail] = root.updateDetails[oldDetail]
     for (var i = 0; i < root.updateCheckRows.length; i++) {
       var sourceKey = root.updateCheckRows[i].sourceKey
-      if (!root.updateCheckSeen[sourceKey] || !states[sourceKey] || states[sourceKey] === "CHECK") states[sourceKey] = "ERROR"
+      if (!root.updateCheckSeen[sourceKey] || !states[sourceKey] || states[sourceKey] === "CHECK") {
+        states[sourceKey] = "ERROR"
+        if (!details[sourceKey]) details[sourceKey] = "no-result"
+      }
     }
+    root.updateDetails = details
     root.updateStates = states
     var updates = 0
     var errors = 0
@@ -959,8 +1097,8 @@ Panel {
     root.updateDetachedRunning = true
     root.updateAwaitingStart = true
     root.updateExpectedJobId = Date.now().toString(36) + "-" + Math.floor(Math.random() * 0x1000000).toString(36)
+    root.stopUpdateProbe()
     root.updateProbePid = ""
-    root.updateDeadProbeCount = 0
     root.updatingAll = ids.length > 1
     root.updatingId = ids.length === 1 ? ids[0] : ""
     root.updateSummary = ids.length === 1
@@ -982,14 +1120,14 @@ Panel {
     }
     updateStartTimer.restart()
     updateStatusPoll.restart()
+    updateStatusFile.reload()
   }
 
-  function applyUpdateJobStatus() {
-    var text = ""
-    try { text = updateStatusStdout.text } catch (e) { return }
-    if (String(text || "").trim() === "") return
+  function applyUpdateJobStatus(text) {
+    var raw = text === undefined ? updateStatusFile.text() : text
+    if (String(raw || "").trim() === "") return
 
-    var lines = String(text).split("\n")
+    var lines = String(raw).split("\n")
     var jobId = ""
     var pid = ""
     var total = 0
@@ -1037,8 +1175,8 @@ Panel {
     root.updateAwaitingStart = false
     updateStartTimer.stop()
     if (pid !== root.updateProbePid) {
+      root.stopUpdateProbe()
       root.updateProbePid = pid
-      root.updateDeadProbeCount = 0
     }
 
     var states = {}
@@ -1053,8 +1191,8 @@ Panel {
       root.updateAwaitingStart = false
       root.updatingAll = false
       root.updatingId = ""
+      root.stopUpdateProbe()
       root.updateProbePid = ""
-      root.updateDeadProbeCount = 0
       updateStartTimer.stop()
       updateStatusPoll.stop()
       var successes = Math.max(0, completed - failures)
@@ -1078,6 +1216,7 @@ Panel {
     root.updateAwaitingStart = false
     root.updateExpectedJobId = ""
     root.updateDetachedRunning = false
+    root.stopUpdateProbe()
     root.applyUpdateJobStatus()
     if (!root.updateDetachedRunning)
       root.markUpdateInterrupted("Update could not start. Another update may already be running.")
@@ -1089,8 +1228,8 @@ Panel {
     root.updatingAll = false
     root.updatingId = ""
     root.updateExpectedJobId = ""
+    root.stopUpdateProbe()
     root.updateProbePid = ""
-    root.updateDeadProbeCount = 0
     updateStartTimer.stop()
     updateStatusPoll.stop()
     root.updateSummary = message || "Update interrupted. Check again."
@@ -1102,7 +1241,12 @@ Panel {
     if (root.marketplaceFetching || root.marketplaceHelperPath === "") return
     root.marketplaceFetching = true
     root.marketplaceFetchFailed = false
-    marketplaceProcess.command = [root.marketplaceHelperPath]
+    // Once this panel has a parsed copy, the helper can answer an unchanged
+    // catalog with empty output (304), skipping the multi-megabyte re-parse.
+    if (root.marketplaceLoaded)
+      marketplaceProcess.command = [root.marketplaceHelperPath, "--skip-unchanged"]
+    else
+      marketplaceProcess.command = [root.marketplaceHelperPath]
     marketplaceProcess.running = true
   }
 
@@ -1136,10 +1280,12 @@ Panel {
         }
       }
     } catch (e) {
+      root.marketplaceLoaded = false
       root.marketplaceFetchFailed = true
       console.warn("marketplace catalog parse failed:", e)
       return
     }
+    root.marketplaceLoaded = true
     root.marketplaceMap = map
     root.mergeMarketplaceMetadata(map)
     console.log("marketplace entries:", Object.keys(map).length)
@@ -1181,45 +1327,18 @@ Panel {
           console.warn("marketplace catalog fetch failed, exit code:", exitCode)
         return
       }
-      root.applyMarketplaceCatalog(marketplaceStdout.text)
+      var catalogText = String(marketplaceStdout.text || "")
+      if (root.marketplaceLoaded && catalogText.trim() === "") {
+        root.marketplaceFetching = false
+        root.marketplaceFetchedAt = String(new Date().toISOString())
+        return
+      }
+      root.applyMarketplaceCatalog(catalogText)
     }
     stdout: StdioCollector {
       id: marketplaceStdout
       waitForEnd: true
     }
-  }
-
-  property Process repoScanProcess: Process {
-    onExited: function(exitCode) {
-      root.reposScanning = false
-      root.applyRepoScan(repoScanStdout.text)
-    }
-    stdout: StdioCollector {
-      id: repoScanStdout
-      waitForEnd: true
-    }
-  }
-
-  function applyRepoScan(text) {
-    var out = String(text || "").trim()
-    if (out === "") return
-    var repos = {}
-    var commits = {}
-    var lines = out.split("\n")
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i].trim()
-      if (line === "") continue
-      var parts = line.split("|")
-      if (parts.length < 2) continue
-      var key = parts[0].trim()
-      var url = (parts[1] || "").trim()
-      var sha = (parts[2] || "").trim()
-      if (!key) continue
-      if (url) repos[key] = url
-      if (/^[0-9a-f]{40}$/.test(sha)) commits[key] = sha
-    }
-    root.pluginRepos = repos
-    root.pluginCommits = commits
   }
 
   property Process updateCheckProcess: Process {
@@ -1234,30 +1353,56 @@ Panel {
     }
   }
 
-  // Liveness probe for the detached update runner: kill -0 the recorded pid;
-  // two consecutive failures mean the helper died without a done marker.
+  // Liveness probe for the detached update runner: one persistent shell waits
+  // for the recorded pid instead of spawning a process on every poll. A short
+  // grace timer lets a done marker land before treating the exit as death.
+  function stopUpdateProbe() {
+    updateProbeConfirm.stop()
+    root.updateProbedPid = ""
+    if (updateProbeProcess.running) updateProbeProcess.running = false
+  }
+
+  function ensureUpdateProbe() {
+    if (!root.updateDetachedRunning || root.updateAwaitingStart) return
+    var pid = root.updateProbePid
+    if (!/^[0-9]+$/.test(pid)) return
+    if (updateProbeProcess.running && root.updateProbedPid === pid) return
+    root.stopUpdateProbe()
+    updateProbeProcess.command = ["bash", "-c",
+      'while kill -0 "$0" 2>/dev/null; do sleep 2; done', pid]
+    root.updateProbedPid = pid
+    updateProbeProcess.running = true
+  }
+
   property Process updateProbeProcess: Process {
     onExited: function(exitCode) {
+      if (root.updateProbedPid === "" || root.updateProbedPid !== root.updateProbePid) return
       if (!root.updateDetachedRunning || root.updateAwaitingStart) return
-      if (exitCode === 0) {
-        root.updateDeadProbeCount = 0
-        return
-      }
-      root.updateDeadProbeCount++
+      root.updateProbedPid = ""
+      root.updateProbePid = ""
       updateStatusFile.reload()
-      if (root.updateDeadProbeCount >= 2)
-        root.markUpdateInterrupted()
+      updateProbeConfirm.restart()
     }
   }
 
-  Process {
-    id: updateStatusFile
-    command: ["python3", root.runtimeStatePath, "read", "update.status"]
-    function reload() { if (!running) running = true }
-    stdout: StdioCollector { id: updateStatusStdout; waitForEnd: true }
-    onExited: function(exitCode) {
-      if (exitCode === 0) root.applyUpdateJobStatus()
+  Timer {
+    id: updateProbeConfirm
+    interval: 1200
+    repeat: false
+    onTriggered: {
+      if (!root.updateDetachedRunning || root.updateAwaitingStart) return
+      root.markUpdateInterrupted("Update stopped unexpectedly. Check again.")
     }
+  }
+
+  FileView {
+    id: updateStatusFile
+    path: root.updateStatusPath
+    watchChanges: true
+    printErrors: false
+    preload: false
+    onFileChanged: reload()
+    onLoaded: root.applyUpdateJobStatus(text())
   }
 
   Timer {
@@ -1267,23 +1412,16 @@ Panel {
     onTriggered: root.recoverExistingUpdateOrFailStart()
   }
 
+  // Fallback poll: FileView watches the status file natively; the timer only
+  // re-reads natively (no subprocess) and ensures the liveness probe exists.
   Timer {
     id: updateStatusPoll
-    interval: 500
-    repeat: true
-    running: root.updateDetachedRunning
-    onTriggered: updateStatusFile.reload()
-  }
-
-  Timer {
     interval: 2000
     repeat: true
-    running: root.updateDetachedRunning && !root.updateAwaitingStart
+    running: root.updateDetachedRunning
     onTriggered: {
-      if (!root.updateProbeProcess.running && /^[0-9]+$/.test(root.updateProbePid)) {
-        root.updateProbeProcess.command = ["bash", "-c", 'kill -0 "$0" 2>/dev/null', root.updateProbePid]
-        root.updateProbeProcess.running = true
-      }
+      updateStatusFile.reload()
+      root.ensureUpdateProbe()
     }
   }
 
@@ -1493,26 +1631,28 @@ Panel {
     root.installConfirmOpen = false
   }
 
-  Process {
+  FileView {
     id: installStatusFile
-    command: ["python3", root.runtimeStatePath, "read", "install.status"]
-    function reload() { if (!running) running = true }
-    stdout: StdioCollector { id: installStatusStdout; waitForEnd: true }
-    onExited: function(exitCode) {
-      if (exitCode === 0) root.onInstallStatusUpdate()
-    }
+    path: root.installStatusPath
+    watchChanges: true
+    printErrors: false
+    preload: false
+    onFileChanged: reload()
+    onLoaded: if (root.installDetachedRunning) root.onInstallStatusUpdate(text())
   }
 
+  // Fallback native reload while an install is active (no child process).
   Timer {
-    interval: 1000
+    interval: 2000
     repeat: true
     running: root.installDetachedRunning
     onTriggered: installStatusFile.reload()
   }
 
-  function onInstallStatusUpdate() {
+  function onInstallStatusUpdate(text) {
+    var raw = text === undefined ? installStatusFile.text() : text
     var data
-    try { data = JSON.parse(String(installStatusStdout.text)) } catch (e) { return }
+    try { data = JSON.parse(String(raw)) } catch (e) { return }
     if (!data || typeof data.job !== "string"
         || (root.installExpectedJobId !== "" && data.job !== root.installExpectedJobId)) return
     if (root.installExpectedJobId === "" && data.running !== true
@@ -1533,14 +1673,25 @@ Panel {
     root.refreshPlugins()
   }
 
+  function runQueuedRefresh() {
+    if (!root.refreshQueued) return
+    if (root.pluginListProcess.running || root.pluginConfigProcess.running
+        || root.pluginManifestProcess.running) return
+    root.refreshQueued = false
+    root.refreshPlugins()
+  }
+
   function refreshPlugins() {
-    if (root.pluginListProcess.running) return
+    if (root.pluginListProcess.running || root.pluginConfigProcess.running
+        || root.pluginManifestProcess.running) {
+      root.refreshQueued = true
+      return
+    }
+    root.refreshQueued = false
     root.pluginListProcess.command = ["omarchy", "plugin", "list", "--json"]
     root.pluginListProcess.running = true
-    if (!root.pluginConfigProcess.running) {
-      root.pluginConfigProcess.command = ["omarchy-shell", "shell", "listShellConfig"]
-      root.pluginConfigProcess.running = true
-    }
+    root.pluginConfigProcess.command = ["omarchy-shell", "shell", "listShellConfig"]
+    root.pluginConfigProcess.running = true
   }
 
   function parseCommandJson(text) {
@@ -1630,7 +1781,6 @@ Panel {
       decodeURIComponent(String(Qt.resolvedUrl("plugin-metadata.sh")).replace(/^file:\/\//, "")),
       Quickshell.env("OMARCHY_PATH")]
     root.pluginManifestProcess.running = true
-    root.scanPluginRepos()
   }
 
   // Optional fork attribution: { "author": "...", "url": "https://github.com/..." }.
@@ -1646,6 +1796,9 @@ Panel {
   function applyPluginMetadata(text) {
     var metadata = {}
     var icons = {}
+    var repos = {}
+    var commits = {}
+    var dirty = {}
     var lines = String(text || "").trim().split("\n")
     for (var i = 0; i < lines.length; i++) {
       try {
@@ -1653,10 +1806,22 @@ Panel {
         if (item && item.id) {
           metadata[String(item.id)] = item
           icons[String(item.id)] = root.pluginIconFields(item)
+          if (!item.firstParty) {
+            var repoKey = typeof item.repoKey === "string" && item.repoKey
+              ? item.repoKey : String(item.id)
+            if (typeof item.repoUrl === "string" && item.repoUrl !== "")
+              repos[repoKey] = item.repoUrl
+            if (typeof item.commit === "string" && /^[0-9a-f]{40}$/.test(item.commit))
+              commits[repoKey] = item.commit
+            if (item.dirty === true) dirty[repoKey] = true
+          }
         }
       } catch (e) { }
     }
     root.pluginIcons = icons
+    root.pluginRepos = repos
+    root.pluginCommits = commits
+    root.pluginDirty = dirty
     var rows = []
     if (root.pluginRows.length === 0) {
       for (var id in metadata) {
@@ -1971,11 +2136,23 @@ Panel {
   property int keepOpenRetries: 0
   property real pendingScrollY: -1
 
-  function pasteIntoSearch() {
+  property var pasteApply: null
+
+  function pasteIntoField(apply) {
     if (searchPaste.running) return
     searchPasteGen++
     searchPaste.gen = searchPasteGen
+    root.pasteApply = apply
     searchPaste.running = true
+  }
+
+  function pasteIntoSearch() {
+    root.pasteIntoField(function(text) {
+      if (!root.opened || !searchField.activeFocus) return
+      if (searchField.selectionEnd > searchField.selectionStart)
+        searchField.remove(searchField.selectionStart, searchField.selectionEnd)
+      searchField.insert(searchField.cursorPosition, text)
+    })
   }
 
   property int searchPasteGen: 0
@@ -1988,13 +2165,11 @@ Panel {
     command: ["python3", root.runtimeStatePath, "paste"]
     stdout: StdioCollector { id: searchPasteOut; waitForEnd: true }
     onExited: function(exitCode) {
-      if (searchPaste.gen !== root.searchPasteGen || !root.opened || !searchField.activeFocus) return
+      if (searchPaste.gen !== root.searchPasteGen || !root.opened) return
       if (exitCode !== 0) return
       var text = String(searchPasteOut.text || "")
       if (text === "") return
-      if (searchField.selectionEnd > searchField.selectionStart)
-        searchField.remove(searchField.selectionStart, searchField.selectionEnd)
-      searchField.insert(searchField.cursorPosition, text)
+      if (typeof root.pasteApply === "function") root.pasteApply(text)
     }
   }
 
@@ -2041,11 +2216,14 @@ Panel {
 
   function close() {
     root.searchPasteGen++
+    root.pasteApply = null
     if (searchPaste.running) searchPaste.running = false
     root.shortcutDialogOpen = false
+    root.stopShortcutCapture()
     root.installDialogOpen = false
     root.settingsPageOpen = false
     root.updatesPageOpen = false
+    root.shortcutsPageOpen = false
     root.layoutPageOpen = false
     root.removeConfirmOpen = false
     root.restartConfirmOpen = false
@@ -2155,6 +2333,9 @@ Panel {
               }
 
               Button {
+                focusable: true
+                Accessible.role: Accessible.Button
+                Accessible.name: text !== "" ? text : tooltipText
                 id: marketplaceButton
                 text: "\udb86\ude6f  Marketplace"
                 tooltipText: "Open the Omarchy plugin marketplace"
@@ -2170,6 +2351,9 @@ Panel {
               }
 
               Button {
+                focusable: true
+                Accessible.role: Accessible.Button
+                Accessible.name: text !== "" ? text : tooltipText
                 id: restartShellButton
                 text: "\uf021  Restart shell"
                 tooltipText: "Clear the QML cache and restart the shell so every plugin reloads from source"
@@ -2210,7 +2394,8 @@ Panel {
       // overlay's own MouseArea misses. Hiding this Item outright while any
       // page is open removes both problems at the source instead of only
       // blocking clicks.
-      visible: !root.updatesPageOpen && !root.settingsPageOpen && !root.layoutPageOpen
+      visible: !root.updatesPageOpen && !root.shortcutsPageOpen
+        && !root.settingsPageOpen && !root.layoutPageOpen
 
       MouseArea {
         anchors.fill: parent
@@ -2246,6 +2431,9 @@ Panel {
           }
 
           Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: text !== "" ? text : tooltipText
             text: root.removeSelectMode ? "Done" : "Select"
             tooltipText: "Select plugins to remove"
             enabled: !root.removingPlugin
@@ -2262,6 +2450,9 @@ Panel {
           }
 
           Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: text !== "" ? text : tooltipText
             iconText: "\uf021"
             tooltipText: root.checkingUpdates ? "Checking for updates…" : "Check updates"
             enabled: !root.checkingUpdates && !root.updateDetachedRunning
@@ -2285,6 +2476,9 @@ Panel {
           }
 
           Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: text !== "" ? text : tooltipText
             iconText: ""
             tooltipText: "Arrange bar layout"
             foreground: root.contentForeground
@@ -2297,6 +2491,24 @@ Panel {
           }
 
           Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: "Keyboard shortcuts"
+            iconText: "\uf11c"
+            tooltipText: "Keyboard shortcuts"
+            foreground: root.contentForeground
+            accent: Commons.Color.accent
+            fontFamily: root.contentFontFamily
+            fontSize: Style.font.bodySmall
+            horizontalPadding: Style.space(10)
+            verticalPadding: Style.space(5)
+            onClicked: root.shortcutsPageOpen = true
+          }
+
+          Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: text !== "" ? text : tooltipText
             iconText: "󱓖"
             tooltipText: "Install plugin"
             foreground: root.contentForeground
@@ -2309,6 +2521,9 @@ Panel {
           }
 
           Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: text !== "" ? text : tooltipText
             iconText: "\uf013"
             tooltipText: "Settings"
             foreground: root.contentForeground
@@ -2339,6 +2554,9 @@ Panel {
           }
 
           Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: text !== "" ? text : tooltipText
             text: "Retry"
             tooltipText: "Fetch the marketplace catalog again"
             bordered: true
@@ -2500,9 +2718,11 @@ Panel {
               : (root.marketplaceMap[String(pluginRow.modelData.id)] || null)
             marketplaceUnavailable: !pluginRow.modelData.firstParty && root.marketplaceFetchFailed
             localCommit: root.pluginCommits[String(pluginRow.modelData.sourceKey)] || ""
+            localDirty: root.pluginDirty[String(pluginRow.modelData.sourceKey)] === true
             repoUrl: root.pluginRepos[String(pluginRow.modelData.sourceKey)] || ""
             repoKnown: root.pluginRepos[String(pluginRow.modelData.sourceKey)] !== undefined
             updateState: String(root.updateStates[String(pluginRow.modelData.sourceKey)] || "")
+            updateDetail: String(root.updateDetails[String(pluginRow.modelData.sourceKey)] || "")
             removeSelectMode: root.removeSelectMode
             selectedForRemoval: root.removeSelection[pluginRow.modelData.id] === true
             removingPlugin: root.removingPlugin
@@ -2581,6 +2801,9 @@ Panel {
           }
 
           Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: text !== "" ? text : tooltipText
             visible: root.removeSelectMode && root.selectedRemoveCount > 0
             text: "Remove selected (" + root.selectedRemoveCount + ")"
             enabled: !root.removingPlugin
@@ -2594,6 +2817,9 @@ Panel {
           }
 
           Button {
+            focusable: true
+            Accessible.role: Accessible.Button
+            Accessible.name: text !== "" ? text : tooltipText
             id: updateAllButton
             iconText: "\uf021"
             text: root.updateAllHeaderText
@@ -2627,8 +2853,10 @@ Panel {
       panelBackground: root.panelBackground
       rows: root.updateCheckRows
       updateStates: root.updateStates
+      updateDetails: root.updateDetails
       marketplaceMap: root.marketplaceMap
       localCommits: root.pluginCommits
+      localDirty: root.pluginDirty
       incomingCommits: root.incomingCommits
       marketplaceFetching: root.marketplaceFetching
       marketplaceFetchFailed: root.marketplaceFetchFailed
@@ -2644,14 +2872,45 @@ Panel {
       iconFileFor: root.iconFileFor
       whatsNewUrlFor: root.whatsNewUrlFor
 
-      onCloseRequested: root.updatesPageOpen = false
+      onCloseRequested: {
+        root.updatesPageOpen = false
+        Qt.callLater(root.restorePageFocus)
+      }
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onOpenUrlRequested: function(url) { root.openExternal(url) }
       onUpdatePluginRequested: function(sourceKey) { root.updatePlugin(sourceKey) }
       onUpdateAllRequested: root.updateAll()
     }
 
+    Shortcuts.Page {
+      id: shortcutsPage
+      anchors.fill: parent
+      z: 5000
+
+      open: root.shortcutsPageOpen
+      topInset: appHeader.height + Style.space(16)
+      foreground: root.contentForeground
+      fontFamily: root.contentFontFamily
+      panelBackground: root.panelBackground
+      rows: root.shortcutRows
+      shortcuts: root.pluginShortcuts
+      loading: root.shortcutsLoading
+      errorText: root.shortcutsError
+      knownKinds: root.knownKinds
+      iconFor: root.iconFor
+      iconFileFor: root.iconFileFor
+      pasteIntoField: function(apply) { root.pasteIntoField(apply) }
+
+      onCloseRequested: {
+        root.shortcutsPageOpen = false
+        Qt.callLater(root.restorePageFocus)
+      }
+      onShortcutRequested: function(pluginId, name) { root.openShortcut(pluginId, name) }
+      onRefreshRequested: root.refreshShortcuts()
+    }
+
     Settings.Page {
+      id: settingsPage
       anchors.fill: parent
       z: 5000
       open: root.settingsPageOpen
@@ -2671,7 +2930,10 @@ Panel {
         if (["verified", "pending", "all"].indexOf(value) >= 0)
           root.persistAutoCheckSetting({ bulkUpdateScope: value })
       }
-      onCloseRequested: root.settingsPageOpen = false
+      onCloseRequested: {
+        root.settingsPageOpen = false
+        Qt.callLater(root.restorePageFocus)
+      }
       onMenuEnabledRequested: function(value) { root.changeMenuEntry(value ? "enable" : "disable") }
       onAutoCheckEnabledRequested: function(value) { root.setAutoCheckEnabled(value) }
       onAutoCheckIntervalRequested: function(hours) { root.setAutoCheckIntervalHours(hours) }
@@ -2690,7 +2952,10 @@ Panel {
       fontFamily: root.contentFontFamily
       panelBackground: root.panelBackground
 
-      onCloseRequested: root.layoutPageOpen = false
+      onCloseRequested: {
+        root.layoutPageOpen = false
+        Qt.callLater(root.restorePageFocus)
+      }
       onDropRequested: function(pluginId, section, index) {
         root.moveWidgetToPosition(pluginId, section, index)
       }
@@ -2743,7 +3008,9 @@ Panel {
       foreground: root.contentForeground
       fontFamily: root.contentFontFamily
       panelBackground: root.panelBackground
-      onCloseRequested: root.shortcutDialogOpen = false
+      onCloseRequested: {
+        root.shortcutDialogOpen = false
+      }
       onActionRequested: function(action, combination) { root.runShortcutAction(action, combination) }
     }
 

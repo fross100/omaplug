@@ -64,6 +64,9 @@ Rectangle {
       implicitWidth: Style.space(180)
 
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: text !== "" ? text : tooltipText
         text: menu.pluginEnabled
           ? (menu.plugin && menu.plugin.canDisable ? "Disable" : "Active bar")
           : "Enable"
@@ -84,6 +87,9 @@ Rectangle {
       }
 
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: text !== "" ? text : tooltipText
         visible: menu.plugin && menu.plugin.sourceKey !== "" && menu.repoKnown
         text: "Source"
         foreground: menu.foreground
@@ -102,6 +108,9 @@ Rectangle {
       }
 
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: text !== "" ? text : tooltipText
         visible: menu.plugin && menu.plugin.updatable && menu.updateState === "UPDATE"
         text: menu.updateRunning ? "Updating…" : "Update"
         enabled: !menu.updateRunning
@@ -121,6 +130,9 @@ Rectangle {
       }
 
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: text !== "" ? text : tooltipText
         visible: menu.plugin && menu.pluginEnabled
           && /(^|,)(bar-widget|panel|overlay|menu)(,|$)/.test(String(menu.plugin.kinds))
         text: "Keyboard shortcut"
@@ -142,6 +154,9 @@ Rectangle {
         model: menu.canMove ? menu.moveSections : []
 
         Button {
+          focusable: true
+          Accessible.role: Accessible.Button
+          Accessible.name: text !== "" ? text : tooltipText
           required property string modelData
 
           readonly property bool isCurrent: menu.currentSection === modelData
@@ -169,6 +184,9 @@ Rectangle {
       }
 
       Button {
+        focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: text !== "" ? text : tooltipText
         visible: menu.plugin && !menu.plugin.firstParty
         text: "Remove"
         foreground: Commons.Color.urgent

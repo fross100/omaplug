@@ -3,6 +3,7 @@
 import contextlib
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -168,7 +169,7 @@ def emit(data):
     sys.stdout.buffer.flush()
 
 
-def check_plugins(directory, store, coordinated=True):
+def check_plugins(directory, store, coordinated=True, ttl_seconds=0.0):
     command = ["bash", str(HERE / "plugin-state.sh"), directory]
     # A fetch is bounded individually; allow the complete sequential inventory.
     count = min(1024, len(os.listdir(directory))) if os.path.isdir(directory) else 0
@@ -186,15 +187,28 @@ def check_plugins(directory, store, coordinated=True):
     while time.monotonic() < until:
         try:
             with store.lock("auto-check.flock"):
-                if waiting:
+                try:
                     data = json.loads(store.read("auto-check.cache"))
-                    if data["directory"] != directory:
-                        raise ValueError("cached check belongs to another plugin directory")
-                    emit(data["output"].encode())
-                    return data["code"]
+                except FileNotFoundError:
+                    data = None
+                if data is not None and data.get("directory") == directory:
+                    try:
+                        age = time.time() - float(data.get("time", 0))
+                    except (TypeError, ValueError):
+                        age = None
+                    # Fresh cache serves timed-out/overlapping ticks; a waiter
+                    # reuses the result a leader just finished writing.
+                    if waiting or (ttl_seconds > 0 and age is not None
+                                   and 0 <= age < ttl_seconds):
+                        emit(str(data.get("output", "")).encode())
+                        return int(data.get("code", 0))
+                elif waiting:
+                    raise ValueError("cached check belongs to another plugin directory")
                 code = run(command, deadline, consume)
-                store.write("auto-check.cache", json.dumps({"directory": directory,
-                    "output": output.decode(errors="replace"), "code": code}).encode())
+                store.write("auto-check.cache", json.dumps({
+                    "directory": directory, "output": output.decode(errors="replace"),
+                    "code": code, "time": time.time(),
+                }).encode())
                 return code
         except BlockingIOError:
             waiting = True
@@ -301,7 +315,12 @@ def main():
         return 0
     with contextlib.closing(PrivateDirectory(state_root())) as store:
         if action in ("check", "check-manual"):
-            return check_plugins(args[0], store, action == "check")
+            ttl = 0.0
+            if action == "check" and len(args) > 1:
+                ttl = float(args[1])
+                if not math.isfinite(ttl) or ttl < 0:
+                    raise ValueError("invalid auto-check cache lifetime")
+            return check_plugins(args[0], store, action == "check", ttl)
         if action == "install":
             return install(args[0], args[1], store)
         if action == "read":

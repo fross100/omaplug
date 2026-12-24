@@ -83,4 +83,22 @@ fi
 # The flock inode is intentionally retained; the kernel releases ownership
 # when the process exits, avoiding stale-PID deletion races.
 
+# A fresh cache is reused for a non-waiting tick too, so a reloaded panel or
+# a newly added monitor does not repeat the full fetch pass inside the TTL.
+: > "$CALLS"
+OUT=$("$SCRIPTDIR/auto-check-coordinator.sh" "$PLUGINS_DIR" 3600)
+[[ $OUT == "$EXPECTED" ]] || {
+  printf 'FAIL: TTL cache did not return the cached check result\n' >&2
+  exit 1
+}
+[[ $(wc -l < "$CALLS") -eq 0 ]] || {
+  printf 'FAIL: TTL cache still reran plugin-state.sh\n' >&2
+  exit 1
+}
+OUT=$("$SCRIPTDIR/auto-check-coordinator.sh" "$PLUGINS_DIR" 0)
+[[ $OUT == "$EXPECTED" && $(wc -l < "$CALLS") -eq 1 ]] || {
+  printf 'FAIL: zero TTL did not bypass the cache\n' >&2
+  exit 1
+}
+
 printf 'auto-check-coordinator-test: ok\n'
