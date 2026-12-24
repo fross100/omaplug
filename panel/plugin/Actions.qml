@@ -106,7 +106,6 @@ ColumnLayout {
       Layout.minimumHeight: actions.menuWidth
       Layout.maximumHeight: actions.menuWidth
       Layout.alignment: Qt.AlignVCenter
-      foreground: actions.foreground
       focusable: true
       Accessible.role: Accessible.Button
       Accessible.name: "Open " + (actions.plugin.name || actions.plugin.id) + " panel"
