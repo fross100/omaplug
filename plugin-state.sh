@@ -19,6 +19,10 @@ emit_state() {
   local id="$2"
   local url="${3:-}"
   local detail="${4:-}"
+  # Directory names are filesystem input: never let a tab/newline forge columns.
+  id=${id//$'\t'/ }
+  id=${id//$'\r'/ }
+  id=${id//$'\n'/ }
   printf '%s\t%s\t%s\t%s\t%s\n' "$state" "$id" "$url" "$detail" "${5:-}"
 }
 
@@ -38,7 +42,10 @@ for dir in "$PLUGINS_DIR"/*; do
   [[ -d $dir && -f $dir/manifest.json ]] || continue
 
   id="${dir##*/}"
-  printf 'CHECK\t%s\n' "$id"
+  clean_id=${id//$'\t'/ }
+  clean_id=${clean_id//$'\r'/ }
+  clean_id=${clean_id//$'\n'/ }
+  printf 'CHECK\t%s\n' "$clean_id"
 
   # Omarchy uses symlinks for development plugins. Even when the target is a
   # Git repository, updating it here would mutate its source workspace.

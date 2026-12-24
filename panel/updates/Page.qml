@@ -23,6 +23,8 @@ Item {
   required property var marketplaceMap
   required property var localCommits
   required property var incomingCommits
+  required property var updateDetails
+  required property var localDirty
   required property bool marketplaceFetching
   required property bool marketplaceFetchFailed
   required property bool checking
@@ -35,6 +37,7 @@ Item {
   required property string summary
 
   required property var iconFor
+  required property var iconFileFor
   required property var whatsNewUrlFor
 
   signal closeRequested
@@ -48,7 +51,40 @@ Item {
   // Preserve scroll and delegate state after the page has been opened once.
   property bool _stayLoaded: false
   onOpenChanged: {
-    if (open) _stayLoaded = true
+    if (open) {
+      _stayLoaded = true
+      Qt.callLater(page.focusPage)
+    }
+  }
+
+  function focusPage() {
+    if (page.open && updatesLoader.item && updatesLoader.item.focusPage)
+      updatesLoader.item.focusPage()
+  }
+
+  function updateDetailText(key) {
+    var detail = String((typeof updateDetails !== "undefined" && updateDetails
+      ? updateDetails[String(key)] : "") || "")
+    var labels = {
+      "fetch-failed": "could not reach the repository",
+      "inspect-failed": "could not inspect local changes",
+      "invalid-fetch-head": "invalid remote response",
+      "no-result": "no result reported",
+      "modified": "local changes",
+      "detached": "detached HEAD",
+      "ahead": "local commits ahead",
+      "diverged": "local commits diverged",
+      "symlink": "symlinked plugin",
+      "not-git-managed": "not a git checkout",
+      "no-origin": "no git remote",
+      "no-commits": "no commits"
+    }
+    return labels[detail] || detail.replace(/-/g, " ")
+  }
+
+  function detailSuffix(key) {
+    var detail = updateDetailText(key)
+    return detail !== "" ? " (" + detail + ")" : ""
   }
 
   function statusText(key) {
@@ -57,9 +93,9 @@ Item {
     if (state === "CHECK") return "Checking…"
     if (state === "CURRENT") return "Up to date"
     if (state === "UPDATE") return "Update available"
-    if (state === "LOCAL_CHANGES") return "Local changes"
-    if (state === "LOCAL") return "Local plugin"
-    if (state === "ERROR") return "Error"
+    if (state === "LOCAL_CHANGES") return "Local changes" + detailSuffix(key)
+    if (state === "LOCAL") return "Local plugin" + detailSuffix(key)
+    if (state === "ERROR") return "Error" + detailSuffix(key)
     return state
   }
 
@@ -81,7 +117,10 @@ Item {
     if (entry) {
       var local = String((localCommits || {})[String(sourceKey)] || "")
       var snapshot = String(entry.snapshotCommit || "")
-      if (entry.verified === true && snapshot !== "" && local !== "" && snapshot === local) return "Verified"
+      var dirty = typeof localDirty !== "undefined" && !!localDirty
+        && localDirty[String(sourceKey)] === true
+      if (entry.verified === true && snapshot !== "" && local !== "" && snapshot === local)
+        return dirty ? "Modified" : "Verified"
       if (entry.verified === true && snapshot !== "" && local !== "" && snapshot !== local) return "Update Unverified"
       if (entry.snapshotStatus === "update-unverified") return "Update Unverified"
       return "Unverified"
@@ -95,7 +134,7 @@ Item {
     var entry = marketplaceMap[String(id)]
     var status = verificationText(id, sourceKey)
     if (status === "Verified") return Commons.Color.accent
-    if (status === "Update Unverified")
+    if (status === "Update Unverified" || status === "Modified")
       return Qt.hsla(0.12, 0.75, 0.55, 1)
     return Qt.darker(foreground, 2.0)
   }
@@ -112,12 +151,19 @@ Item {
   }
 
   Loader {
+    id: updatesLoader
     anchors.fill: parent
     active: page.open || page._stayLoaded
+    onLoaded: if (page.open) page.focusPage()
 
     sourceComponent: Component {
       Item {
+        function focusPage() {
+          updatesKeys.forceActiveFocus()
+        }
+
         PanelKeyCatcher {
+          id: updatesKeys
           anchors.fill: parent
           onCloseRequested: page.closeRequested()
           onTabRequested: function(direction) { page.tabRequested(direction) }
@@ -143,6 +189,9 @@ Item {
             }
 
             Button {
+              focusable: true
+              Accessible.role: Accessible.Button
+              Accessible.name: text !== "" ? text : tooltipText
               text: "Back"
               foreground: page.foreground
               accent: Commons.Color.accent
@@ -270,9 +319,15 @@ Item {
                   color: Presentation.iconColor(updateRow.modelData.name)
 
                   Plugin.IconGlyph {
+                    visible: !updateOwnIcon.visible
                     text: page.iconFor(updateRow.modelData.id) || updateRow.modelData.name.trim().charAt(0).toUpperCase()
                     font.family: page.fontFamily
                     font.pixelSize: Style.font.bodySmall
+                  }
+
+                  Plugin.IconImage {
+                    id: updateOwnIcon
+                    path: page.iconFileFor(updateRow.modelData.id)
                   }
                 }
 
@@ -309,16 +364,17 @@ Item {
                       anchors.verticalCenter: parent.verticalCenter
                       readonly property bool verified: page.verificationText(updateRow.modelData.id, updateRow.modelData.sourceKey) === "Verified"
                       readonly property bool updateUnverified: page.verificationText(updateRow.modelData.id, updateRow.modelData.sourceKey) === "Update Unverified"
+                      readonly property bool modified: page.verificationText(updateRow.modelData.id, updateRow.modelData.sourceKey) === "Modified"
                       implicitWidth: verificationLabel.implicitWidth + Style.space(10)
                       implicitHeight: Style.space(16)
                       radius: height / 2
-                      color: updateUnverified ? Qt.rgba(0.85, 0.65, 0.13, 0.18)
+                      color: updateUnverified || modified ? Qt.rgba(0.85, 0.65, 0.13, 0.18)
                         : verified ? Util.alpha(Commons.Color.accent, 0.18) : Util.alpha(page.foreground, 0.08)
 
                       Label {
                         id: verificationLabel
                         anchors.centerIn: parent
-                        text: (verificationBadge.updateUnverified ? "\uf071 " : verificationBadge.verified ? "\uf058 " : "")
+                        text: (verificationBadge.updateUnverified || verificationBadge.modified ? "\uf071 " : verificationBadge.verified ? "\uf058 " : "")
                           + page.verificationText(updateRow.modelData.id, updateRow.modelData.sourceKey)
                         textFormat: Text.PlainText
                         color: page.verificationColor(updateRow.modelData.id, updateRow.modelData.sourceKey)
@@ -336,6 +392,12 @@ Item {
                     font.pixelSize: Style.font.caption
                     Layout.fillWidth: true
                     elide: Label.ElideRight
+                    ToolTip.text: page.updateDetailText(updateRow.modelData.sourceKey)
+                    ToolTip.visible: statusDetailHover.hovered && page.updateDetailText(updateRow.modelData.sourceKey) !== ""
+                    ToolTip.delay: 400
+                    HoverHandler {
+                      id: statusDetailHover
+                    }
                   }
 
                   Text {
@@ -347,7 +409,12 @@ Item {
                     color: Commons.Color.accent
                     font.family: page.fontFamily
                     font.pixelSize: Style.font.caption
-                    font.underline: whatsNewLinkHover.hovered
+                    font.underline: whatsNewLinkHover.hovered || activeFocus
+                    activeFocusOnTab: whatsNewLink.url !== ""
+                    Accessible.role: Accessible.Link
+                    Accessible.name: "What's new in " + updateRow.modelData.name
+                    Keys.onReturnPressed: page.openUrlRequested(whatsNewLink.url)
+                    Keys.onSpacePressed: page.openUrlRequested(whatsNewLink.url)
                     ToolTip.text: url
                     ToolTip.visible: whatsNewLinkHover.hovered
                     ToolTip.delay: 400
@@ -413,6 +480,9 @@ Item {
                 }
 
                 Button {
+                  focusable: true
+                  Accessible.role: Accessible.Button
+                  Accessible.name: text !== "" ? text : tooltipText
                   id: statusButton
 
                   readonly property string updateState: String(page.updateStates[updateRow.modelData.sourceKey] || "")
@@ -482,6 +552,9 @@ Item {
             }
 
             Button {
+              focusable: true
+              Accessible.role: Accessible.Button
+              Accessible.name: text !== "" ? text : tooltipText
               text: page.updatingAll ? "Updating…" : page.bulkLabel
               tooltipText: !page.bulkReady ? "Checking verification…"
                 : page.bulkCount === 0 ? "No updates match your selected scope"

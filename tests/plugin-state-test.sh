@@ -61,6 +61,9 @@ git -C "$PLUGINS/fetch-error" remote set-url origin "$TMP/missing.git"
 mkdir -p -- "$PLUGINS/plain" "$PLUGINS/no-origin"
 printf '{"id":"plain"}\n' > "$PLUGINS/plain/manifest.json"
 printf '{"id":"no-origin"}\n' > "$PLUGINS/no-origin/manifest.json"
+tabbed=$'bad\tid'
+mkdir -p -- "$PLUGINS/$tabbed"
+printf '{"id":"bad-id"}\n' > "$PLUGINS/$tabbed/manifest.json"
 git init -q "$PLUGINS/no-origin"
 git -C "$PLUGINS/no-origin" config user.name "Omaplug Tests"
 git -C "$PLUGINS/no-origin" config user.email "omaplug-tests@example.invalid"
@@ -105,6 +108,12 @@ assert_eq LOCAL "$(state_for plain)" plain
 assert_eq LOCAL "$(state_for no-origin)" no-origin
 assert_eq LOCAL "$(state_for symlinked)" symlinked
 assert_eq ERROR "$(state_for fetch-error)" fetch-error
+assert_eq LOCAL "$(state_for "bad id")" tabbed-name-sanitized
+[[ -z $(awk -F '\t' 'NF > 5' <<< "$OUTPUT") ]] || {
+  printf 'FAIL: tab or newline in a plugin folder name forged output columns\n' >&2
+  printf '%s\n' "$OUTPUT" >&2
+  exit 1
+}
 
 current_url=$(awk -F '\t' '$1 == "CURRENT" && $2 == "current" { print $3 }' <<< "$OUTPUT")
 assert_eq "$REMOTE" "$current_url" origin-url-without-trailing-space

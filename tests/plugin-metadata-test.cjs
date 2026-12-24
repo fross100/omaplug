@@ -11,13 +11,14 @@ try {
   const context = vm.createContext({
     console, pluginRows: [], marketplaceMap: {},
     pluginManifestProcess: {}, scanPluginRepos() {},
-    Quickshell: { env: () => temporary }
+    Quickshell: { env: () => temporary },
+    Qt: { resolvedUrl: (name) => 'file://' + path.join(__dirname, '..', name) }
   });
   context.root = context;
   context.Presentation = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../panel/Presentation.js'), 'utf8')
     .replace(/^\.pragma library\s*/, ''), context.Presentation);
-  for (const name of ['parseCommandJson', 'applyPluginList', 'applyPluginMetadata', 'mergeMarketplaceMetadata', 'applyMarketplaceCatalog', 'basedOnFields']) {
+  for (const name of ['parseCommandJson', 'applyPluginList', 'applyPluginMetadata', 'mergeMarketplaceMetadata', 'applyMarketplaceCatalog', 'basedOnFields', 'pluginIconFields', 'leadingIconGlyph']) {
     const start = source.indexOf('  function ' + name + '(');
     assert.notEqual(start, -1);
     const end = source.indexOf('\n  }', start) + 4;
@@ -39,9 +40,36 @@ try {
         : {})
     }));
   }
+  // Hostile/huge manifests, truncated fields, and git state in one fixture set.
+  const hostileDir = path.join(temporary, '.config/omarchy/plugins/hostile.plugin');
+  fs.mkdirSync(hostileDir, { recursive: true });
+  fs.writeFileSync(path.join(hostileDir, 'manifest.json'), JSON.stringify({
+    id: 'hostile.plugin', name: 'n'.repeat(300), version: 'v'.repeat(100),
+    author: 'a'.repeat(300), description: 'd'.repeat(5000),
+    kinds: ['k'.repeat(100)], basedOn: { author: 'b'.repeat(300), url: 'https://github.com/' + 'u'.repeat(600) }
+  }));
+  const hugeDir = path.join(temporary, '.config/omarchy/plugins/huge.plugin');
+  fs.mkdirSync(hugeDir, { recursive: true });
+  fs.writeFileSync(path.join(hugeDir, 'manifest.json'),
+    JSON.stringify({ id: 'huge.plugin', description: 'x'.repeat(1048577) }));
+  const gitDir = path.join(temporary, '.config/omarchy/plugins/git.plugin');
+  fs.mkdirSync(gitDir, { recursive: true });
+  const gitEnv = { ...process.env, HOME: temporary };
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null',
+    '-c', 'commit.gpgsign=false', '-C', gitDir, ...args], { env: gitEnv, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Omaplug Tests');
+  git('config', 'user.email', 'omaplug-tests@example.invalid');
+  fs.writeFileSync(path.join(gitDir, 'manifest.json'), JSON.stringify({ id: 'git.plugin' }));
+  git('add', 'manifest.json');
+  git('commit', '-qm', 'initial');
+  const gitCommit = git('rev-parse', 'HEAD');
+  fs.appendFileSync(path.join(gitDir, 'manifest.json'), '\n');
+
   const catalog = JSON.stringify([
     { id: 'omarchy.clock', firstParty: true, enabled: true, kinds: ['bar-widget'] },
     { id: 'test.plugin', enabled: false, kinds: ['panel'] },
+    { id: 'git.plugin', enabled: false, kinds: ['panel'] },
     { id: 'catalog.only', enabled: true, kinds: ['panel'] }
   ]);
   context.marketplaceMap = {
@@ -50,12 +78,14 @@ try {
   };
 
   // Repeat to cover a refresh after the marketplace has already loaded.
+  let lastOutput = '';
   for (let refresh = 0; refresh < 2; refresh++) {
     context.applyPluginList(catalog);
     const [command, ...args] = context.pluginManifestProcess.command;
     const output = execFileSync(command, args, {
       env: { ...process.env, HOME: temporary }, encoding: 'utf8'
     });
+    lastOutput = output;
     context.applyPluginMetadata(output);
     const rows = Object.fromEntries(context.pluginRows.map(row => [row.id, row]));
     assert.equal(rows['omarchy.clock'].description, 'Installed omarchy.clock');
@@ -73,6 +103,21 @@ try {
     assert.equal(context.pluginRows.find(row => row.id === 'test.plugin').basedOnAuthor,
       'Upstream Author');
   }
+  const metadataById = Object.fromEntries(lastOutput.trim().split('\n')
+    .map(line => JSON.parse(line)).map(item => [item.id, item]));
+  assert.equal(metadataById['hostile.plugin'].name.length, 128);
+  assert.equal(metadataById['hostile.plugin'].version.length, 64);
+  assert.equal(metadataById['hostile.plugin'].author.length, 128);
+  assert.equal(metadataById['hostile.plugin'].description.length, 2048);
+  assert.equal(metadataById['hostile.plugin'].kinds[0].length, 64);
+  assert.equal(metadataById['hostile.plugin'].basedOn.author.length, 128);
+  assert.equal(metadataById['hostile.plugin'].basedOn.url.length, 512);
+  assert.equal(metadataById['huge.plugin'], undefined);
+  assert.equal(metadataById['git.plugin'].commit, gitCommit);
+  assert.equal(metadataById['git.plugin'].dirty, true);
+  assert.equal(context.pluginCommits['git.plugin'], gitCommit);
+  assert.equal(context.pluginDirty['git.plugin'], true);
+  assert.equal(context.pluginRepos['git.plugin'], undefined);
   console.log('plugin-metadata-test: ok');
   const page = fs.readFileSync(path.join(__dirname, '../panel/updates/Page.qml'), 'utf8');
   const start = page.indexOf('  function verificationText(');
@@ -93,6 +138,9 @@ try {
   assert.equal(context.verificationText('listed', 'folder'), 'Update Unverified');
   context.marketplaceMap.listed.verified = true;
   assert.equal(context.verificationText('listed', 'folder'), 'Verified');
+  context.localDirty = { folder: true };
+  assert.equal(context.verificationText('listed', 'folder'), 'Modified');
+  context.localDirty = {};
   context.localCommits.folder = 'different';
   assert.equal(context.verificationText('listed', 'folder'), 'Update Unverified');
   context.marketplaceMap.listed.verified = false;

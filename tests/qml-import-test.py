@@ -14,7 +14,8 @@ lint = "/usr/lib/qt6/bin/qmllint"
 if not Path(lint).is_file():
     lint = shutil.which("qmllint")
 if not shell or not lint:
-    raise SystemExit("qml-import-test: requires Omarchy shell sources and qmllint")
+    print("qml-import-test: skipped (requires Omarchy shell sources and qmllint)")
+    raise SystemExit(0)
 
 with tempfile.TemporaryDirectory(prefix="omaplug-qml-") as directory:
     imports = Path(directory)

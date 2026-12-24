@@ -238,6 +238,9 @@ Rectangle {
         Item { Layout.fillWidth: true }
 
         Button {
+          focusable: true
+          Accessible.role: Accessible.Button
+          Accessible.name: text !== "" ? text : tooltipText
           bordered: true
           borderSpec: Border.controlSpec("normal", foreground, accent)
           visible: dialog.sourceUrl !== ""
@@ -252,6 +255,9 @@ Rectangle {
         }
 
         Button {
+          focusable: true
+          Accessible.role: Accessible.Button
+          Accessible.name: text !== "" ? text : tooltipText
           bordered: true
           borderSpec: Border.controlSpec("normal", foreground, accent)
           visible: dialog.marketplaceUrl !== ""
@@ -265,6 +271,9 @@ Rectangle {
           onClicked: dialog.marketplaceRequested(dialog.marketplaceUrl)
         }
         Button {
+          focusable: true
+          Accessible.role: Accessible.Button
+          Accessible.name: text !== "" ? text : tooltipText
           bordered: true
           borderSpec: Border.controlSpec("normal", foreground, accent)
           text: "Cancel"
@@ -278,6 +287,9 @@ Rectangle {
         }
 
         Button {
+          focusable: true
+          Accessible.role: Accessible.Button
+          Accessible.name: text !== "" ? text : tooltipText
           bordered: true
           borderSpec: Border.controlSpec("normal", foreground, accent)
           text: dialog.alreadyInstalled ? "Installed" : dialog.confirmText

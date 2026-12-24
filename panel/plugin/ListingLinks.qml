@@ -76,6 +76,11 @@ RowLayout {
     ToolTip.text: links.marketplaceUrl
     ToolTip.visible: marketplaceHover.hovered
     ToolTip.delay: 400
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Link
+    Accessible.name: "Omarchy marketplace listing for " + links.pluginId
+    Keys.onReturnPressed: links.openUrlRequested(links.marketplaceUrl)
+    Keys.onSpacePressed: links.openUrlRequested(links.marketplaceUrl)
   }
 
   Text {
@@ -93,7 +98,12 @@ RowLayout {
     color: links.commitMatches ? Commons.Color.accent : Qt.darker(links.foreground, 1.6)
     font.family: links.fontFamily
     font.pixelSize: Style.font.caption
-    font.underline: snapshotHover.hovered && links.snapshotUrl !== ""
+    font.underline: (snapshotHover.hovered || activeFocus) && links.snapshotUrl !== ""
+    activeFocusOnTab: links.snapshotUrl !== ""
+    Accessible.role: Accessible.Link
+    Accessible.name: "Verified snapshot commit " + Presentation.shortSha(links.snapshotCommit)
+    Keys.onReturnPressed: if (links.snapshotUrl !== "") links.openUrlRequested(links.snapshotUrl)
+    Keys.onSpacePressed: if (links.snapshotUrl !== "") links.openUrlRequested(links.snapshotUrl)
 
     ToolTip.text: links.snapshotUrl !== "" ? links.snapshotUrl : links.snapshotCommit
     ToolTip.visible: snapshotHover.hovered
@@ -119,7 +129,12 @@ RowLayout {
     color: Qt.darker(links.foreground, 1.6)
     font.family: links.fontFamily
     font.pixelSize: Style.font.caption
-    font.underline: localOnlyHover.hovered && links.localUrl !== ""
+    font.underline: (localOnlyHover.hovered || activeFocus) && links.localUrl !== ""
+    activeFocusOnTab: links.localUrl !== ""
+    Accessible.role: Accessible.Link
+    Accessible.name: "Installed commit " + Presentation.shortSha(links.localCommit)
+    Keys.onReturnPressed: if (links.localUrl !== "") links.openUrlRequested(links.localUrl)
+    Keys.onSpacePressed: if (links.localUrl !== "") links.openUrlRequested(links.localUrl)
 
     HoverHandler {
       id: localOnlyHover
@@ -150,7 +165,12 @@ RowLayout {
     color: Commons.Color.accent
     font.family: links.fontFamily
     font.pixelSize: Style.font.caption
-    font.underline: localHover.hovered && links.localUrl !== ""
+    font.underline: (localHover.hovered || activeFocus) && links.localUrl !== ""
+    activeFocusOnTab: links.localUrl !== ""
+    Accessible.role: Accessible.Link
+    Accessible.name: "Installed commit " + Presentation.shortSha(links.localCommit)
+    Keys.onReturnPressed: if (links.localUrl !== "") links.openUrlRequested(links.localUrl)
+    Keys.onSpacePressed: if (links.localUrl !== "") links.openUrlRequested(links.localUrl)
 
     ToolTip.text: links.localUrl !== "" ? links.localUrl : links.localCommit
     ToolTip.visible: localHover.hovered
@@ -185,8 +205,13 @@ RowLayout {
     color: Commons.Color.accent
     font.family: links.fontFamily
     font.pixelSize: Style.font.caption
-    font.underline: compareHover.hovered
+    font.underline: compareHover.hovered || activeFocus
     elide: Text.ElideRight
+    activeFocusOnTab: links.compareUrl !== ""
+    Accessible.role: Accessible.Link
+    Accessible.name: "View changes between snapshot and installed commit"
+    Keys.onReturnPressed: links.openUrlRequested(links.compareUrl)
+    Keys.onSpacePressed: links.openUrlRequested(links.compareUrl)
     ToolTip.text: links.compareUrl
     ToolTip.visible: compareHover.hovered
     ToolTip.delay: 400
@@ -217,10 +242,15 @@ RowLayout {
     color: Commons.Color.accent
     font.family: links.fontFamily
     font.pixelSize: Style.font.caption
-    font.underline: checksHover.hovered
+    font.underline: checksHover.hovered || activeFocus
     elide: Text.ElideRight
     Layout.fillWidth: true
     Layout.minimumWidth: 0
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Link
+    Accessible.name: "Marketplace listing checks"
+    Keys.onReturnPressed: links.openUrlRequested(links.checksUrl)
+    Keys.onSpacePressed: links.openUrlRequested(links.checksUrl)
     ToolTip.text: links.checksUrl
     ToolTip.visible: checksHover.hovered
     ToolTip.delay: 400

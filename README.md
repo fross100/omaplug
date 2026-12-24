@@ -84,6 +84,20 @@ Forks that keep their own repository URL can still credit the upstream project. 
 
 The row then reads `by Mystical89 ↗ · based on AlexMedela ↗`: the first link opens the fork owner on GitHub, the second opens the upstream repository. `basedOn.url` is only linkified when it is an `https://github.com/<owner>/<repo>` URL. Without `basedOn`, the row is unchanged.
 
+## Plugin icons
+
+A plugin can choose its own icon in Omaplug's lists. Add an optional `icon` to its `manifest.json`, either one Nerd Font glyph or an `.svg` / `.png` inside the plugin folder:
+
+```json
+"icon": ""
+```
+
+```json
+"icon": "assets/logo.svg"
+```
+
+Without `icon`, Omaplug uses the first of `icon.svg`, `icon.png`, `assets/icon.svg` or `assets/icon.png` it finds in the plugin folder. An image must stay inside the plugin folder and be at most 256 KiB. Plugins with neither keep Omaplug's built-in icon or their initial.
+
 ## Install
 
 ```bash
@@ -121,7 +135,7 @@ Settings also provides the automatic update check switch and interval.
 
 Choose **Keyboard shortcut** from a plugin's **⋮** menu, then press your desired combination, such as `Super + Ctrl + Alt + P`. Omaplug checks live Hyprland bindings and saves automatically if the combination is free. If it is taken, the existing shortcut stays unchanged and you can press another combination. **Remove shortcut** removes only that plugin's Omaplug-managed binding. **Done** or Escape closes the recorder.
 
-This editor uses Omarchy's `~/.config/hypr/bindings.lua`, preserves existing bindings, and reloads Hyprland after a change. It refuses conflicting or unresolved physical-key combinations. Plugins must remain enabled; bar widgets must stay on the bar and expose a working popup. Hiding bar icons is not part of this feature.
+This editor uses Omarchy's `~/.config/hypr/bindings.lua`, preserves existing bindings, and reloads Hyprland after a change. It refuses conflicting or unresolved physical-key combinations. **Test** summons the plugin from the recorder to check it opens. Plugins must remain enabled; bar widgets must stay on the bar and expose a working popup. Hiding bar icons is not part of this feature.
 
 ## Update
 

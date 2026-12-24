@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Opt-in Hyprland Lua shortcuts, with live conflict checks and owned blocks."""
+import contextlib
 import fcntl
 import json
 import os
@@ -11,14 +12,55 @@ import sys
 import tempfile
 
 MODIFIERS = {"SUPER": 64, "CTRL": 4, "ALT": 8, "SHIFT": 1}
+SUBMAP_NAME = "omaplug-capture"
+SUBMAP_BLOCK = (
+    "-- omaplug-capture-start\n"
+    'hl.define_submap("omaplug-capture", function()\n'
+    '  hl.bind("SUPER + CTRL + ALT + SHIFT + BACKSPACE", hl.dsp.submap("reset"), '
+    '{ description = "Omaplug: leave shortcut capture" })\n'
+    "end)\n"
+    "-- omaplug-capture-end\n"
+)
+SUBMAP_PATTERN = re.compile(
+    r"-- omaplug-capture-start\n.*?-- omaplug-capture-end\n", re.S)
+BLOCK_PATTERN = re.compile(
+    r"\n-- omaplug-shortcut-start: ([A-Za-z0-9][A-Za-z0-9._-]*)\n"
+    r".*?-- omaplug-shortcut-end: \1\n", re.S)
+
+
+KEY_NAME = r"(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|SLASH|SPACE|RETURN|TAB|ESCAPE|HOME|END|INSERT|DELETE|PAGEUP|PAGEDOWN|UP|DOWN|LEFT|RIGHT|PERIOD|COMMA|MINUS|EQUAL|BRACKETLEFT|BRACKETRIGHT|SEMICOLON|APOSTROPHE|GRAVE|BACKSLASH)"
+
+# XKB keycodes (evdev + 8) for Hyprland's keycode bindings, on a US layout.
+# shortcut: US layout only; keycode comparison needs a keymap lookup for others.
+KEY_CODES = {
+    "1": 10, "2": 11, "3": 12, "4": 13, "5": 14, "6": 15, "7": 16,
+    "8": 17, "9": 18, "0": 19, "MINUS": 20, "EQUAL": 21, "TAB": 23,
+    "Q": 24, "W": 25, "E": 26, "R": 27, "T": 28, "Y": 29, "U": 30,
+    "I": 31, "O": 32, "P": 33, "BRACKETLEFT": 34, "BRACKETRIGHT": 35,
+    "RETURN": 36, "A": 38, "S": 39, "D": 40, "F": 41, "G": 42, "H": 43,
+    "J": 44, "K": 45, "L": 46, "SEMICOLON": 47, "APOSTROPHE": 48,
+    "GRAVE": 49, "BACKSLASH": 51, "Z": 52, "X": 53, "C": 54, "V": 55,
+    "B": 56, "N": 57, "M": 58, "COMMA": 59, "PERIOD": 60, "SLASH": 61,
+    "SPACE": 65, "ESCAPE": 9, "F1": 67, "F2": 68, "F3": 69, "F4": 70,
+    "F5": 71, "F6": 72, "F7": 73, "F8": 74, "F9": 75, "F10": 76,
+    "F11": 95, "F12": 96, "HOME": 110, "UP": 111, "PAGEUP": 112,
+    "LEFT": 113, "RIGHT": 114, "END": 115, "DOWN": 116, "PAGEDOWN": 117,
+    "INSERT": 118, "DELETE": 119,
+}
+KEY_ALIASES = {
+    ".": "PERIOD", ",": "COMMA", "/": "SLASH", "-": "MINUS", "=": "EQUAL",
+    "[": "BRACKETLEFT", "]": "BRACKETRIGHT", ";": "SEMICOLON",
+    "'": "APOSTROPHE", "`": "GRAVE", "\\": "BACKSLASH",
+}
 
 
 def combination(value):
     parts = [p.strip().upper().replace("CONTROL", "CTRL") for p in value.split("+")]
+    parts = [KEY_ALIASES.get(p, p) for p in parts]
     keys = [p for p in parts if p not in MODIFIERS]
     mods = [p for p in parts if p in MODIFIERS]
     if (len(keys) != 1 or not mods or len(set(parts)) != len(parts)
-            or not re.fullmatch(r"[A-Z0-9]|F(?:[1-9]|1[0-2])|SLASH|SPACE|RETURN|TAB|ESCAPE|HOME|END|INSERT|DELETE|PAGEUP|PAGEDOWN|UP|DOWN|LEFT|RIGHT", keys[0])):
+            or not re.fullmatch(KEY_NAME, keys[0])):
         raise ValueError("Use a modifier + supported key.")
     ordered = [m for m in MODIFIERS if m in mods]
     return " + ".join(ordered + keys), sum(MODIFIERS[m] for m in ordered), keys[0]
@@ -61,7 +103,38 @@ def saved(raw, plugin):
     return match[1], pattern.sub("", raw)
 
 
-def conflict(bindings, combo, plugin, own_combo=""):
+def assigned(raw):
+    result = {}
+    for match in BLOCK_PATTERN.finditer(raw):
+        plugin = match.group(1)
+        if plugin in result:
+            continue
+        try:
+            combo, _ = saved(raw, plugin)
+        except ValueError:
+            continue
+        if combo:
+            result[plugin] = combo
+    return result
+
+
+def list_shortcuts():
+    path = Path.home() / ".config/hypr/bindings.lua"
+    if not path.exists():
+        raise ValueError("This shortcut editor currently requires Omarchy's Lua bindings.lua configuration.")
+    raw, _ = read(path)
+    return {"shortcuts": assigned(raw)}
+
+
+def current_layout():
+    try:
+        data = json.loads(command(["hyprctl", "-j", "getoption", "input:kb_layout"]))
+        return str(data.get("str", "")).strip().lower()
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+        return ""
+
+
+def conflict(bindings, combo, plugin, own_combo="", layout="us"):
     _, mask, key = combination(combo)
     own_ignored = False
     for binding in bindings:
@@ -71,15 +144,40 @@ def conflict(bindings, combo, plugin, own_combo=""):
         if binding.get("mouse"):
             continue
         bound_key = str(binding.get("key", "")).upper()
-        uncertain_code = bool(binding.get("keycode")) or bound_key.startswith("CODE:")
-        if not (bound_key == key or uncertain_code or binding.get("catch_all")):
+        code = 0
+        try:
+            code = int(binding.get("keycode", 0) or 0)
+        except (TypeError, ValueError):
+            code = 0
+        if not code and bound_key.startswith("CODE:"):
+            try:
+                code = int(bound_key[5:])
+            except ValueError:
+                code = 0
+        expected_code = KEY_CODES.get(key)
+        uncertain = bool(binding.get("submap"))
+        matched = bound_key == key
+        if not matched and binding.get("catch_all"):
+            matched = True
+            uncertain = True
+        elif not matched and code:
+            if expected_code is None or layout != "us":
+                matched = True
+                uncertain = True
+            elif code == expected_code:
+                matched = True
+        elif not matched and bound_key.startswith("CODE:"):
+            matched = True
+            uncertain = True
+        if not matched:
             continue
-        if (not own_ignored and combo == own_combo and bound_key == key
+        own_match = bound_key == key or (bool(code) and code == expected_code)
+        if (not own_ignored and combo == own_combo and own_match
                 and binding.get("description") == "Omaplug: " + plugin):
             own_ignored = True
             continue
         action = binding.get("description") or binding.get("arg") or binding.get("dispatcher") or "another action"
-        if uncertain_code or binding.get("catch_all") or binding.get("submap"):
+        if uncertain or binding.get("catch_all") or binding.get("submap"):
             return "Cannot confirm availability for this binding (" + action + "). Choose another combination."
         return "Already assigned to " + action + ". Select Replace to use this shortcut."
     return ""
@@ -108,6 +206,75 @@ def write(path, raw, mode):
             os.unlink(temporary)
 
 
+def bindings_path():
+    path = Path.home() / ".config/hypr/bindings.lua"
+    if not path.exists():
+        raise ValueError("This shortcut editor currently requires Omarchy's Lua bindings.lua configuration.")
+    return path
+
+
+@contextlib.contextmanager
+def shortcut_lock(path):
+    lock = os.open(path.parent / ".omaplug-shortcuts.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lock, "w") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise ValueError("Unsafe shortcut lock file.")
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def reload_config():
+    try:
+        before = command(["hyprctl", "submap"]).strip()
+    except (ValueError, subprocess.TimeoutExpired):
+        before = ""
+    command(["hyprctl", "reload"])
+    if before == SUBMAP_NAME:
+        command(["hyprctl", "dispatch", 'hl.dsp.submap("omaplug-capture")'])
+
+
+def ensure_capture_submap(path):
+    raw, mode = read(path)
+    blocks = SUBMAP_PATTERN.findall(raw)
+    if len(blocks) == 1 and blocks[0] == SUBMAP_BLOCK:
+        return False, raw, mode
+    cleaned = SUBMAP_PATTERN.sub("", raw).rstrip("\n")
+    updated = (cleaned + "\n\n" if cleaned else "") + SUBMAP_BLOCK
+    write(path, updated, mode)
+    return True, raw, mode
+
+
+def capture_start():
+    path = bindings_path()
+    with shortcut_lock(path):
+        changed, raw, mode = ensure_capture_submap(path)
+        if changed:
+            try:
+                command(["hyprctl", "reload"])
+                errors = command(["hyprctl", "configerrors"])
+                if errors:
+                    raise ValueError(errors)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                write(path, raw, mode)
+                command(["hyprctl", "reload"])
+                raise ValueError("Could not prepare shortcut capture. " + str(error))
+    command(["hyprctl", "dispatch", 'hl.dsp.submap("omaplug-capture")'])
+    if command(["hyprctl", "submap"]).strip() != SUBMAP_NAME:
+        raise ValueError("Could not start shortcut capture.")
+    return {"message": "Shortcut capture ready."}
+
+
+def capture_stop():
+    try:
+        current = command(["hyprctl", "submap"]).strip()
+    except (ValueError, subprocess.TimeoutExpired):
+        return {"message": "Shortcut capture stopped."}
+    if current == SUBMAP_NAME:
+        command(["hyprctl", "dispatch", 'hl.dsp.submap("reset")'])
+    return {"message": "Shortcut capture stopped."}
+
+
 def run(action, plugin, value=""):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", plugin) or ".." in plugin:
         raise ValueError("Invalid plugin ID.")
@@ -131,7 +298,8 @@ def run(action, plugin, value=""):
         bindings = json.loads(command(["hyprctl", "-j", "binds"]))
         if not isinstance(bindings, list):
             raise ValueError("Could not read current keyboard bindings.")
-        message = conflict(bindings, combo, plugin, own)
+        layout = current_layout()
+        message = conflict(bindings, combo, plugin, own, layout)
         if message.startswith("Cannot confirm"):
             raise ValueError(message)
         if message and action != "replace":
@@ -140,16 +308,11 @@ def run(action, plugin, value=""):
             return {"shortcut": combo, "message": "Available: " + combo}
     if action not in ("save", "replace", "remove"):
         raise ValueError("Unknown shortcut operation.")
-    lock = os.open(path.parent / ".omaplug-shortcuts.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(lock, "w") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-            raise ValueError("Unsafe shortcut lock file.")
-        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with shortcut_lock(path):
         raw, mode = read(path)
         own, base = saved(raw, plugin)
         if combo:
-            message = conflict(json.loads(command(["hyprctl", "-j", "binds"])), combo, plugin, own)
+            message = conflict(json.loads(command(["hyprctl", "-j", "binds"])), combo, plugin, own, layout)
             if message.startswith("Cannot confirm"):
                 raise ValueError(message)
             if message and action != "replace":
@@ -164,14 +327,14 @@ def run(action, plugin, value=""):
             raise ValueError("Bindings changed while saving. Please try again.")
         write(path, updated, mode)
         try:
-            command(["hyprctl", "reload"])
+            reload_config()
             errors = command(["hyprctl", "configerrors"])
             if errors:
                 raise ValueError(errors)
         except (ValueError, subprocess.TimeoutExpired) as error:
             if read(path)[0] == updated:
                 write(path, raw, mode)
-                command(["hyprctl", "reload"])
+                reload_config()
                 remaining = command(["hyprctl", "configerrors"])
                 raise ValueError("Shortcut was not saved; previous bindings restored. " + str(error)
                                  + (" Remaining configuration errors: " + remaining if remaining else ""))
@@ -181,9 +344,17 @@ def run(action, plugin, value=""):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) not in (3, 4):
-            raise ValueError("Expected operation, plugin ID, and optional shortcut.")
-        print(json.dumps(run(*sys.argv[1:])))
+        args = sys.argv[1:]
+        if args == ["list"]:
+            print(json.dumps(list_shortcuts()))
+        elif args == ["capture-start"]:
+            print(json.dumps(capture_start()))
+        elif args == ["capture-stop"]:
+            print(json.dumps(capture_stop()))
+        else:
+            if len(sys.argv) not in (3, 4):
+                raise ValueError("Expected operation, plugin ID, and optional shortcut.")
+            print(json.dumps(run(*sys.argv[1:])))
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(json.dumps({"error": str(error)}))
         sys.exit(1)

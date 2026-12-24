@@ -12,12 +12,13 @@
 # and always calls plugin-state.sh directly - only the unattended Timer path
 # (Panel.qml's autoUpdateCheckTimer) uses this wrapper.
 #
-# Usage: auto-check-coordinator.sh <plugins-dir>
+# Usage: auto-check-coordinator.sh <plugins-dir> [cache-ttl-seconds]
 # Output: identical CHECK/state line format to plugin-state.sh.
 
 set -euo pipefail
 
-PLUGINS_DIR="${1:?usage: auto-check-coordinator.sh <plugins-dir>}"
+PLUGINS_DIR="${1:?usage: auto-check-coordinator.sh <plugins-dir> [cache-ttl-seconds]}"
+TTL="${2:-0}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
-exec python3 "$SCRIPT_DIR/runtime-state.py" check "$PLUGINS_DIR"
+exec python3 "$SCRIPT_DIR/runtime-state.py" check "$PLUGINS_DIR" "$TTL"
