@@ -105,6 +105,7 @@ Panel {
       var from = String(item.repoKey || "")
       var to = String(item.id || "")
       if (from === "" || to === "" || from === to) continue
+      if (/^omarchy\./.test(from) || /^omarchy\./.test(to)) continue
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(from)
           || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(to)) continue
       var migrationKey = from + "\u0000" + to

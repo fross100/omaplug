@@ -170,6 +170,7 @@ class MigrateRelistTest(unittest.TestCase):
     def test_rejects_unsafe_or_same_ids(self) -> None:
         for args in (("--from", "../escape", "--to", NEW_ID),
                      ("--from", OLD_ID, "--to", OLD_ID),
+                     ("--from", OLD_ID, "--to", "omarchy.evil"),
                      ("--from", OLD_ID)):
             with self.subTest(args=args):
                 result = self.run_migration(*args)

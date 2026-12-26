@@ -45,29 +45,6 @@ valid_plugin_id() {
   [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ && $1 != *..* ]]
 }
 
-migrate_renamed_plugin() {
-  local id="$1"
-  local dir="$PLUGINS_DIR/$id"
-  local script="$dir/migrate-relist.py"
-  [[ -f $script && -f $dir/manifest.json ]] || return 0
-  local new_id
-  new_id=$(timeout -k 2 5 python3 - "$dir/manifest.json" <<'PY' 2>/dev/null
-import json, sys
-try:
-    with open(sys.argv[1], encoding="utf-8") as stream:
-        data = json.load(stream)
-    value = data.get("id") if isinstance(data, dict) else None
-    if isinstance(value, str):
-        print(value)
-except (OSError, ValueError):
-    pass
-PY
-) || return 0
-  [[ -n $new_id && $new_id != "$id" ]] || return 0
-  valid_plugin_id "$id" && valid_plugin_id "$new_id" || return 0
-  timeout -k 2 30 python3 "$script" --from "$id" --to "$new_id" >/dev/null 2>&1 || true
-}
-
 preflight_error() {
   local id="$1"
   local dir="$PLUGINS_DIR/$id"
@@ -172,7 +149,6 @@ for spec in "$@"; do
       failed=$((failed + 1))
       continue
     fi
-    migrate_renamed_plugin "$id"
     write_status $'ok\t'"$id"$'\tUpdated '"$id"
     updated=$((updated + 1))
     pinned_updated=1
@@ -184,7 +160,6 @@ for spec in "$@"; do
   detail=$(one_line "$out")
 
   if (( rc == 0 )); then
-    migrate_renamed_plugin "$id"
     write_status $'ok\t'"$id"$'\t'"$detail"
     updated=$((updated + 1))
   else

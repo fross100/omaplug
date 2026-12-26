@@ -224,6 +224,7 @@ console.log('shortcut-filter-test: ok');
     'second.plugin': { id: 'second.plugin', repoKey: 'second-folder', firstParty: false },
     'same.plugin': { id: 'same.plugin', repoKey: 'same.plugin', firstParty: false },
     'bad folder': { id: 'bad.id', repoKey: 'bad folder', firstParty: false },
+    'evil.plugin': { id: 'omarchy.evil', repoKey: 'evil-folder', firstParty: false },
     'omarchy.clock': { id: 'omarchy.clock', repoKey: 'clock', firstParty: true }
   };
   context.queuePluginMigrations(metadata);
