@@ -66,10 +66,25 @@ try {
   const gitCommit = git('rev-parse', 'HEAD');
   fs.appendFileSync(path.join(gitDir, 'manifest.json'), '\n');
 
+  // A relisted plugin can live in a folder named by its previous id.
+  const legacyDir = path.join(temporary, '.config/omarchy/plugins/legacy-folder');
+  fs.mkdirSync(legacyDir, { recursive: true });
+  const legacyGit = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null',
+    '-c', 'commit.gpgsign=false', '-C', legacyDir, ...args], { env: gitEnv, encoding: 'utf8' }).trim();
+  legacyGit('init', '-q', '-b', 'main');
+  legacyGit('config', 'user.name', 'Omaplug Tests');
+  legacyGit('config', 'user.email', 'omaplug-tests@example.invalid');
+  fs.writeFileSync(path.join(legacyDir, 'manifest.json'), JSON.stringify({ id: 'legacy.plugin' }));
+  legacyGit('add', 'manifest.json');
+  legacyGit('commit', '-qm', 'initial');
+  legacyGit('remote', 'add', 'origin', 'https://github.com/example/legacy.git');
+  const legacyCommit = legacyGit('rev-parse', 'HEAD');
+
   const catalog = JSON.stringify([
     { id: 'omarchy.clock', firstParty: true, enabled: true, kinds: ['bar-widget'] },
     { id: 'test.plugin', enabled: false, kinds: ['panel'] },
     { id: 'git.plugin', enabled: false, kinds: ['panel'] },
+    { id: 'legacy.plugin', enabled: false, kinds: ['panel'] },
     { id: 'catalog.only', enabled: true, kinds: ['panel'] }
   ]);
   context.marketplaceMap = {
@@ -118,6 +133,15 @@ try {
   assert.equal(context.pluginCommits['git.plugin'], gitCommit);
   assert.equal(context.pluginDirty['git.plugin'], true);
   assert.equal(context.pluginRepos['git.plugin'], undefined);
+  // Folder-keyed repo/update data still attaches to the manifest-id row.
+  assert.equal(metadataById['legacy.plugin'].repoKey, 'legacy-folder');
+  assert.equal(context.pluginCommits['legacy-folder'], legacyCommit);
+  assert.equal(context.pluginRepos['legacy-folder'], 'https://github.com/example/legacy.git');
+  const legacyRow = context.pluginRows.find(row => row.id === 'legacy.plugin');
+  assert.equal(legacyRow.sourceKey, 'legacy-folder');
+  assert.equal(context.pluginCommits[legacyRow.sourceKey], legacyCommit);
+  assert.equal(context.pluginRepos[legacyRow.sourceKey], 'https://github.com/example/legacy.git');
+  assert.equal(context.pluginRows.find(row => row.id === 'test.plugin').sourceKey, 'test plugin');
   console.log('plugin-metadata-test: ok');
   const page = fs.readFileSync(path.join(__dirname, '../panel/updates/Page.qml'), 'utf8');
   const start = page.indexOf('  function verificationText(');

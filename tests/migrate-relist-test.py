@@ -59,10 +59,10 @@ class MigrateRelistTest(unittest.TestCase):
             "entryPoints": {"barWidget": "BarWidget.qml"},
         })
 
-    def run_migration(self):
+    def run_migration(self, *args):
         env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.config_dir))
         env["PATH"] = "/usr/bin:/bin"
-        return subprocess.run([sys.executable, str(SCRIPT)], env=env,
+        return subprocess.run([sys.executable, str(SCRIPT), *args], env=env,
                               capture_output=True, text=True)
 
     def test_migrates_folder_config_and_menu(self) -> None:
@@ -144,6 +144,37 @@ class MigrateRelistTest(unittest.TestCase):
         config = json.loads(self.shell_config.read_text())
         self.assertEqual(config["bar"]["layout"]["left"][1], NEW_ID)
         self.assertTrue(self.new.is_dir())
+
+    def test_generic_from_to_migration(self) -> None:
+        old = "legacy.plugin"
+        new = "io.example.modern-plugin"
+        self.old.rename(self.plugins / old)
+        self.write_manifest(self.plugins / old, new)
+        self.write_json(self.shell_config, {
+            "bar": {"layout": {"left": [old, {"id": old, "x": 1}]}},
+            "plugins": [{"id": old}],
+            "disabledPlugins": [old],
+        })
+        self.menu.write_text('"action": "omarchy-shell shell toggle ' + old + '"\n')
+        result = self.run_migration("--from", old, "--to", new)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.plugins / old).exists())
+        self.assertTrue((self.plugins / new / "manifest.json").is_file())
+        config = json.loads(self.shell_config.read_text())
+        self.assertEqual(config["bar"]["layout"]["left"], [new, {"id": new, "x": 1}])
+        self.assertEqual(config["plugins"], [{"id": new}])
+        self.assertEqual(config["disabledPlugins"], [new])
+        self.assertIn("toggle " + new, self.menu.read_text())
+        self.assertNotIn("toggle " + old, self.menu.read_text())
+
+    def test_rejects_unsafe_or_same_ids(self) -> None:
+        for args in (("--from", "../escape", "--to", NEW_ID),
+                     ("--from", OLD_ID, "--to", OLD_ID),
+                     ("--from", OLD_ID)):
+            with self.subTest(args=args):
+                result = self.run_migration(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(self.old.is_dir())
 
 
 if __name__ == "__main__":

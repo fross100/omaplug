@@ -120,6 +120,29 @@ assert_line 'plugin update fail --yes' "$LOG"
   exit 1
 }
 
+# An update that changes a plugin's manifest id migrates the folder itself.
+make_plugin migrate-me
+printf '{"id":"migrate.target"}\n' > "$PLUGINS/migrate-me/manifest.json"
+cp "$ROOT/migrate-relist.py" "$PLUGINS/migrate-me/migrate-relist.py"
+git -C "$PLUGINS/migrate-me" add manifest.json migrate-relist.py
+git -C "$PLUGINS/migrate-me" commit -qm "relisted"
+: > "$LOG"
+if ! "$ROOT/update-helper.sh" "$STATUS" job-migrate migrate-me; then
+  printf 'FAIL: update helper failed while migrating a renamed plugin\n' >&2
+  cat "$STATUS" >&2
+  exit 1
+fi
+assert_line $'ok\tmigrate-me\tupdated migrate-me' "$STATUS"
+[[ -d $PLUGINS/migrate.target && ! -e $PLUGINS/migrate-me ]] || {
+  printf 'FAIL: relisted folder was not renamed to the manifest id\n' >&2
+  ls -la "$PLUGINS" >&2
+  exit 1
+}
+[[ $(cat "$PLUGINS/migrate.target/manifest.json") == '{"id":"migrate.target"}' ]] || {
+  printf 'FAIL: migrated manifest changed\n' >&2
+  exit 1
+}
+
 # The check saw "checked"; upstream then advanced to "moved" before the update.
 # A pinned update must install "checked", never the unverified descendant.
 base=$(git -C "$PLUGINS/pinned" rev-parse HEAD)

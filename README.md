@@ -106,15 +106,17 @@ omarchy plugin add https://github.com/fross100/omaplug --enable
 
 ## Upgrading from the old `omaplug` ID
 
-Marketplace IDs are permanent, and the previous `omaplug` ID was retired. This release uses `io.github.fross100.omaplug`. An existing install keeps working, but the marketplace no longer updates it, and updating in place leaves `shell.json` pointing at the old ID, so the widget stops loading.
+Marketplace IDs are permanent, and the previous `omaplug` ID was retired. This release uses `io.github.fross100.omaplug`. An existing install keeps working, but the marketplace no longer updates it, and updating in place leaves the plugin folder under its old name while the manifest id changes.
 
-If you already updated in place, run the included migration once:
+Omaplug migrates this automatically once it is running: when the plugin folder name differs from its manifest id, it renames the folder, keeps the widget's bar placement and settings, updates the optional menu action, and reloads the shell. Until the folder is renamed, update results still attach to the installed plugin using its folder name.
+
+If the widget cannot load because `shell.json` still points at the old ID, run the included migration once manually:
 
 ```bash
 python3 ~/.config/omarchy/plugins/omaplug/migrate-relist.py
 ```
 
-It renames the plugin folder, keeps the widget's bar placement and settings, updates the menu action, and reloads the shell. If you prefer not to use the script, remove the old plugin first and install again:
+For a different relisted ID, pass `--from <old-folder-id> --to <manifest-id>`. If you prefer not to use the script, remove the old plugin first and install again:
 
 ```bash
 omarchy plugin remove omaplug

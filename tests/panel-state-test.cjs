@@ -207,3 +207,44 @@ console.log('shortcut-page-test: ok');
   assert.deepEqual(ids('nope'), []);
 }
 console.log('shortcut-filter-test: ok');
+
+// Mismatched plugin folder -> manifest id: migrate the folder once, never loop.
+{
+  const context = vm.createContext({ console });
+  context.root = context;
+  context.migrationTried = {};
+  context.migrationQueue = [];
+  context.migrationRunning = false;
+  context.migrateScriptPath = '/plugin/migrate-relist.py';
+  context.pluginMigrateProcess = { running: false, command: [] };
+  loadFunction(context, panel, 'queuePluginMigrations');
+  loadFunction(context, panel, 'runNextMigration');
+  const metadata = {
+    'io.github.fross100.omaplug': { id: 'io.github.fross100.omaplug', repoKey: 'omaplug', firstParty: false },
+    'second.plugin': { id: 'second.plugin', repoKey: 'second-folder', firstParty: false },
+    'same.plugin': { id: 'same.plugin', repoKey: 'same.plugin', firstParty: false },
+    'bad folder': { id: 'bad.id', repoKey: 'bad folder', firstParty: false },
+    'omarchy.clock': { id: 'omarchy.clock', repoKey: 'clock', firstParty: true }
+  };
+  context.queuePluginMigrations(metadata);
+  assert.equal(context.pluginMigrateProcess.running, true);
+  assert.deepEqual(Array.from(context.pluginMigrateProcess.command),
+    ['python3', '/plugin/migrate-relist.py', '--from', 'omaplug', '--to', 'io.github.fross100.omaplug']);
+  assert.equal(context.migrationQueue.length, 1);
+  // The queued second mismatch runs after the first process exits.
+  context.migrationRunning = false;
+  context.pluginMigrateProcess.running = false;
+  context.runNextMigration();
+  assert.deepEqual(Array.from(context.pluginMigrateProcess.command),
+    ['python3', '/plugin/migrate-relist.py', '--from', 'second-folder', '--to', 'second.plugin']);
+  // A later metadata refresh must not retry the same failed mismatch.
+  context.migrationRunning = false;
+  context.pluginMigrateProcess.running = false;
+  context.pluginMigrateProcess.command = [];
+  context.queuePluginMigrations(metadata);
+  assert.equal(context.pluginMigrateProcess.running, false);
+}
+console.log('migrate-folder-queue-test: ok');
+assert.match(panel, /var metadata = root\.applyPluginMetadata[\s\S]*?root\.queuePluginMigrations\(metadata\)/);
+assert.match(panel, /pluginMigrateProcess\.command = \["python3", root\.migrateScriptPath, "--from", next\.from, "--to", next\.to\]/);
+

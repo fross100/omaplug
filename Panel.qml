@@ -72,13 +72,75 @@ Panel {
   }
   property Process pluginManifestProcess: Process {
     onExited: function(exitCode) {
-      if (exitCode === 0) root.applyPluginMetadata(pluginManifestStdout.text)
+      if (exitCode === 0) {
+        var metadata = root.applyPluginMetadata(pluginManifestStdout.text)
+        root.queuePluginMigrations(metadata)
+      }
       root.runQueuedRefresh()
     }
     stdout: StdioCollector {
       id: pluginManifestStdout
       waitForEnd: true
     }
+  }
+
+  // A relisted plugin can arrive in a folder named by its old id. Until its
+  // folder is renamed (and shell.json follows it), the update checker still
+  // keys results by folder name, so rows carry that folder too.
+  property var migrationTried: ({})
+  property var migrationQueue: []
+  property bool migrationRunning: false
+  readonly property string migrateScriptPath: decodeURIComponent(
+    String(Qt.resolvedUrl("migrate-relist.py")).replace(/^file:\/\//, ""))
+
+  function queuePluginMigrations(metadata) {
+    if (!metadata || typeof metadata !== "object") return
+    var queue = []
+    for (var i = 0; i < root.migrationQueue.length; i++) queue.push(root.migrationQueue[i])
+    var tried = {}
+    for (var key in root.migrationTried) tried[key] = root.migrationTried[key]
+    for (var id in metadata) {
+      var item = metadata[id]
+      if (!item || item.firstParty === true) continue
+      var from = String(item.repoKey || "")
+      var to = String(item.id || "")
+      if (from === "" || to === "" || from === to) continue
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(from)
+          || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(to)) continue
+      var migrationKey = from + "\u0000" + to
+      if (tried[migrationKey] === true) continue
+      tried[migrationKey] = true
+      queue.push({ from: from, to: to })
+    }
+    root.migrationTried = tried
+    root.migrationQueue = queue
+    root.runNextMigration()
+  }
+
+  function runNextMigration() {
+    if (root.migrationRunning) return
+    var queue = []
+    for (var i = 0; i < root.migrationQueue.length; i++) queue.push(root.migrationQueue[i])
+    var next = queue.shift()
+    if (!next) return
+    root.migrationQueue = queue
+    root.migrationRunning = true
+    pluginMigrateProcess.command = ["python3", root.migrateScriptPath, "--from", next.from, "--to", next.to]
+    pluginMigrateProcess.running = true
+  }
+
+  property Process pluginMigrateProcess: Process {
+    onExited: function(exitCode) {
+      root.migrationRunning = false
+      if (exitCode !== 0) {
+        var detail = String(pluginMigrateStderr.text || "").trim()
+        console.warn("Could not migrate plugin folder:", detail)
+      }
+      root.runNextMigration()
+      if (exitCode === 0) root.refreshPlugins()
+    }
+    stdout: StdioCollector { id: pluginMigrateStdout; waitForEnd: true }
+    stderr: StdioCollector { id: pluginMigrateStderr; waitForEnd: true }
   }
 
   // Git remote URLs, commit and dirty state for git-managed plugins, keyed
@@ -1840,7 +1902,8 @@ Panel {
           canDisable: fallbackKinds.indexOf("bar") === -1,
           firstParty: fallback.firstParty === true,
           sourceDir: "",
-          sourceKey: id,
+          sourceKey: fallback.firstParty === true || typeof fallback.repoKey !== "string"
+            || fallback.repoKey === "" ? id : fallback.repoKey,
           updatable: fallback.firstParty !== true,
           enabled: false
         })
@@ -1866,11 +1929,14 @@ Panel {
         canDisable: row.canDisable,
         firstParty: row.firstParty,
         sourceDir: row.sourceDir,
-        sourceKey: row.sourceKey,
+        sourceKey: row.firstParty === true || typeof item.repoKey !== "string"
+          || item.repoKey === "" ? row.sourceKey : item.repoKey,
         updatable: row.updatable,
         enabled: row.enabled
-      })    }
+      })
+    }
     root.pluginRows = rows
+    return metadata
   }
 
   function setPluginEnabled(id, value) {
