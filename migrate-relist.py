@@ -156,6 +156,8 @@ def main() -> None:
     for value in (old_id, new_id):
         if not ID_PATTERN.fullmatch(value) or ".." in value:
             fail("invalid plugin id: " + value)
+    if old_id.startswith("omarchy.") or new_id.startswith("omarchy."):
+        fail("omarchy.* plugin ids are reserved for first-party plugins")
     if old_id == new_id:
         fail("source and target plugin ids are the same")
 

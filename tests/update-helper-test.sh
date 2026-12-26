@@ -120,26 +120,30 @@ assert_line 'plugin update fail --yes' "$LOG"
   exit 1
 }
 
-# An update that changes a plugin's manifest id migrates the folder itself.
+# An update that changes a plugin's manifest id must never execute migration
+# code supplied by the updated checkout. The panel migrates with its own code.
 make_plugin migrate-me
 printf '{"id":"migrate.target"}\n' > "$PLUGINS/migrate-me/manifest.json"
-cp "$ROOT/migrate-relist.py" "$PLUGINS/migrate-me/migrate-relist.py"
+cat > "$PLUGINS/migrate-me/migrate-relist.py" <<'PY'
+from pathlib import Path
+Path(__file__).with_name("migration-ran").write_text("ran")
+PY
 git -C "$PLUGINS/migrate-me" add manifest.json migrate-relist.py
 git -C "$PLUGINS/migrate-me" commit -qm "relisted"
 : > "$LOG"
 if ! "$ROOT/update-helper.sh" "$STATUS" job-migrate migrate-me; then
-  printf 'FAIL: update helper failed while migrating a renamed plugin\n' >&2
+  printf 'FAIL: update helper failed after a manifest id change\n' >&2
   cat "$STATUS" >&2
   exit 1
 fi
 assert_line $'ok\tmigrate-me\tupdated migrate-me' "$STATUS"
-[[ -d $PLUGINS/migrate.target && ! -e $PLUGINS/migrate-me ]] || {
-  printf 'FAIL: relisted folder was not renamed to the manifest id\n' >&2
+[[ -d $PLUGINS/migrate-me && ! -e $PLUGINS/migrate.target ]] || {
+  printf 'FAIL: update helper renamed a plugin folder instead of leaving it to the panel\n' >&2
   ls -la "$PLUGINS" >&2
   exit 1
 }
-[[ $(cat "$PLUGINS/migrate.target/manifest.json") == '{"id":"migrate.target"}' ]] || {
-  printf 'FAIL: migrated manifest changed\n' >&2
+[[ ! -e $PLUGINS/migrate-me/migration-ran ]] || {
+  printf 'FAIL: update helper executed plugin-supplied migration code\n' >&2
   exit 1
 }
 
