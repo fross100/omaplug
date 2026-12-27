@@ -1071,14 +1071,26 @@ Panel {
     for (var k in root.updateStates) st[k] = root.updateStates[k]
     st[key] = state
     root.updateStates = st
-    // A newer check is fresh evidence about the checkout: local changes or an
-    // unreadable status must invalidate the metadata scan's clean result.
+    // A newer check is fresh evidence about the checkout. Carry the local
+    // HEAD from this same inspection so a clean result is never paired with a
+    // stale metadata commit, and invalidate evidence on local changes or
+    // unreadable status.
+    var localHead = /^[0-9a-f]{40}$/.test(parts[5] || "") ? parts[5] : ""
+    if (state !== "CHECK") {
+      var commitsNow = {}
+      for (var cm in (root.pluginCommits || {})) commitsNow[cm] = root.pluginCommits[cm]
+      if (localHead !== "") commitsNow[key] = localHead
+      else delete commitsNow[key]
+      root.pluginCommits = commitsNow
+    }
+    var detail = String(parts[3] || "").trim()
     if (state === "LOCAL_CHANGES") {
       var dirtyNow = {}
       for (var dk in (root.pluginDirty || {})) dirtyNow[dk] = root.pluginDirty[dk]
       dirtyNow[key] = true
       root.pluginDirty = dirtyNow
-    } else if (state === "CURRENT" || state === "UPDATE") {
+    } else if (state === "CURRENT" || state === "UPDATE"
+               || (state === "ERROR" && localHead !== "" && detail !== "inspect-failed")) {
       var clean = {}
       for (var ck in (root.pluginDirty || {})) clean[ck] = root.pluginDirty[ck]
       delete clean[key]
@@ -1087,11 +1099,20 @@ Panel {
       for (var ok in (root.pluginStatusOk || {})) okNow[ok] = root.pluginStatusOk[ok]
       okNow[key] = true
       root.pluginStatusOk = okNow
-    } else if (state === "ERROR" && String(parts[3] || "").trim() === "inspect-failed") {
+    } else if (state === "ERROR" && detail === "inspect-failed") {
       var badNow = {}
       for (var bk in (root.pluginStatusOk || {})) badNow[bk] = root.pluginStatusOk[bk]
       badNow[key] = false
       root.pluginStatusOk = badNow
+    } else if (state === "LOCAL" || (state === "ERROR" && localHead === "")) {
+      var drop = {}
+      for (var dd in (root.pluginDirty || {})) drop[dd] = root.pluginDirty[dd]
+      delete drop[key]
+      root.pluginDirty = drop
+      var unknown = {}
+      for (var u in (root.pluginStatusOk || {})) unknown[u] = root.pluginStatusOk[u]
+      unknown[key] = false
+      root.pluginStatusOk = unknown
     }
     if (state !== "CHECK") {
       var details = {}

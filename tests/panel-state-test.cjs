@@ -72,6 +72,7 @@ console.log('refresh-queue-test: ok');
   context.pluginRepos = {};
   context.pluginDirty = {};
   context.pluginStatusOk = {};
+  context.pluginCommits = {};
   context.updateCheckSeen = {};
   context.updateCheckRows = [];
   context.updateCheckLineBuf = '';
@@ -88,20 +89,28 @@ console.log('refresh-queue-test: ok');
   assert.equal(context.pluginRepos.bad, 'https://example.invalid/bad.git');
 
   const commit = 'b'.repeat(40);
-  context.applyUpdateCheckLine('UPDATE\tok\thttps://example.invalid/ok.git\tbehind\t' + commit);
+  const localHead = 'c'.repeat(40);
+  context.applyUpdateCheckLine('UPDATE\tok\thttps://example.invalid/ok.git\tbehind\t' + commit + '\t' + localHead);
   assert.equal(context.updateStates.ok, 'UPDATE');
   assert.equal(context.updateDetails.ok, 'behind');
   assert.equal(context.incomingCommits.ok, commit);
+  // Clean status and local HEAD come from this same check, replacing cached metadata.
+  assert.equal(context.pluginCommits.ok, localHead);
+  assert.equal(context.pluginStatusOk.ok, true);
+  assert.equal(context.pluginDirty.ok, undefined);
 
   // A newer check reporting local changes or an unreadable status replaces
   // the old clean evidence used by the verification badge.
-  context.applyUpdateCheckLine('LOCAL_CHANGES\tlocal\thttps://example.invalid/local.git\tmodified\t');
+  const nextHead = 'd'.repeat(40);
+  context.applyUpdateCheckLine('LOCAL_CHANGES\tlocal\thttps://example.invalid/local.git\tmodified\t\t' + nextHead);
+  assert.equal(context.pluginCommits.local, nextHead);
   assert.equal(context.pluginDirty.local, true);
-  context.applyUpdateCheckLine('CURRENT\tlocal\thttps://example.invalid/local.git\tequal\t' + commit);
+  context.applyUpdateCheckLine('CURRENT\tlocal\thttps://example.invalid/local.git\tequal\t' + nextHead + '\t' + nextHead);
   assert.equal(context.pluginDirty.local, undefined);
   assert.equal(context.pluginStatusOk.local, true);
-  context.applyUpdateCheckLine('ERROR\tinspect\thttps://example.invalid/inspect.git\tinspect-failed\t');
+  context.applyUpdateCheckLine('ERROR\tinspect\thttps://example.invalid/inspect.git\tinspect-failed\t\t' + nextHead);
   assert.equal(context.pluginStatusOk.inspect, false);
+  assert.equal(context.pluginCommits.inspect, nextHead);
 
   context.applyUpdateCheckLine('CHECK\tok');
   assert.equal(context.updateStates.ok, 'CHECK');

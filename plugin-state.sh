@@ -29,7 +29,9 @@ emit_state() {
   id=${id//$'\t'/ }
   id=${id//$'\r'/ }
   id=${id//$'\n'/ }
-  printf '%s\t%s\t%s\t%s\t%s\n' "$state" "$id" "$url" "$detail" "${5:-}"
+  # 5: incoming remote commit (UPDATE/CURRENT), 6: the local HEAD inspected
+  # in this same pass so the panel never pairs it with stale metadata.
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$state" "$id" "$url" "$detail" "${5:-}" "${6:-}"
 }
 
 origin_url() {
@@ -85,33 +87,33 @@ for dir in "$PLUGINS_DIR"/*; do
   fi
 
   if ! git "${GIT_SAFE[@]}" -C "$dir" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
-    emit_state LOCAL_CHANGES "$id" "$url" detached
+    emit_state LOCAL_CHANGES "$id" "$url" detached "" "$head"
     continue
   fi
 
   if ! changes=$(git "${GIT_SAFE[@]}" -C "$dir" status --porcelain --untracked-files=normal 2>/dev/null); then
-    emit_state ERROR "$id" "$url" inspect-failed
+    emit_state ERROR "$id" "$url" inspect-failed "" "$head"
     continue
   elif [[ -n $changes ]]; then
-    emit_state LOCAL_CHANGES "$id" "$url" modified
+    emit_state LOCAL_CHANGES "$id" "$url" modified "" "$head"
     continue
   fi
 
   if ! timeout 15 git "${GIT_SAFE[@]}" -C "$dir" fetch --quiet origin HEAD 2>/dev/null; then
-    emit_state ERROR "$id" "$url" fetch-failed
+    emit_state ERROR "$id" "$url" fetch-failed "" "$head"
     continue
   fi
 
   remote=$(git "${GIT_SAFE[@]}" -C "$dir" rev-parse --verify FETCH_HEAD 2>/dev/null || true)
   if [[ -z $remote ]]; then
-    emit_state ERROR "$id" "$url" invalid-fetch-head
+    emit_state ERROR "$id" "$url" invalid-fetch-head "" "$head"
   elif [[ $head == "$remote" ]]; then
-    emit_state CURRENT "$id" "$url" equal "$remote"
+    emit_state CURRENT "$id" "$url" equal "$remote" "$head"
   elif git "${GIT_SAFE[@]}" -C "$dir" merge-base --is-ancestor "$head" "$remote" 2>/dev/null; then
-    emit_state UPDATE "$id" "$url" behind "$remote"
+    emit_state UPDATE "$id" "$url" behind "$remote" "$head"
   elif git "${GIT_SAFE[@]}" -C "$dir" merge-base --is-ancestor "$remote" "$head" 2>/dev/null; then
-    emit_state LOCAL_CHANGES "$id" "$url" ahead
+    emit_state LOCAL_CHANGES "$id" "$url" ahead "" "$head"
   else
-    emit_state LOCAL_CHANGES "$id" "$url" diverged
+    emit_state LOCAL_CHANGES "$id" "$url" diverged "" "$head"
   fi
 done
