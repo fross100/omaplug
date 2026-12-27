@@ -12,6 +12,12 @@ set -uo pipefail
 export GIT_TERMINAL_PROMPT=0
 export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}"
 
+# Never let a plugin checkout's local Git config run commands (fsmonitor,
+# hooks, external transports) while checking or updating it.
+GIT_SAFE=(-c core.fsmonitor=false -c core.hooksPath=/dev/null
+          -c protocol.ext.allow=never -c core.sshCommand=false
+          -c credential.helper=)
+
 PLUGINS_DIR="${1:-$HOME/.config/omarchy/plugins}"
 
 emit_state() {
@@ -29,7 +35,7 @@ emit_state() {
 origin_url() {
   local dir="$1"
   local url
-  url=$(git -C "$dir" remote get-url origin 2>/dev/null) || return 1
+  url=$(git "${GIT_SAFE[@]}" -C "$dir" remote get-url origin 2>/dev/null) || return 1
   url=${url//$'\t'/ }
   url=${url//$'\r'/ }
   url=${url//$'\n'/ }
@@ -52,7 +58,7 @@ for dir in "$PLUGINS_DIR"/*; do
   if [[ -L $dir ]]; then
     url=""
     resolved=$(realpath -e -- "$dir" 2>/dev/null || true)
-    top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || true)
+    top=$(git "${GIT_SAFE[@]}" -C "$dir" rev-parse --show-toplevel 2>/dev/null || true)
     if [[ -n $resolved && $resolved == "$top" ]]; then
       url=$(origin_url "$dir")
     fi
@@ -73,17 +79,17 @@ for dir in "$PLUGINS_DIR"/*; do
     continue
   fi
 
-  if ! head=$(git -C "$dir" rev-parse --verify HEAD 2>/dev/null); then
+  if ! head=$(git "${GIT_SAFE[@]}" -C "$dir" rev-parse --verify HEAD 2>/dev/null); then
     emit_state LOCAL "$id" "$url" no-commits
     continue
   fi
 
-  if ! git -C "$dir" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
+  if ! git "${GIT_SAFE[@]}" -C "$dir" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
     emit_state LOCAL_CHANGES "$id" "$url" detached
     continue
   fi
 
-  if ! changes=$(git -C "$dir" status --porcelain --untracked-files=normal 2>/dev/null); then
+  if ! changes=$(git "${GIT_SAFE[@]}" -C "$dir" status --porcelain --untracked-files=normal 2>/dev/null); then
     emit_state ERROR "$id" "$url" inspect-failed
     continue
   elif [[ -n $changes ]]; then
@@ -91,19 +97,19 @@ for dir in "$PLUGINS_DIR"/*; do
     continue
   fi
 
-  if ! timeout 15 git -C "$dir" fetch --quiet origin HEAD 2>/dev/null; then
+  if ! timeout 15 git "${GIT_SAFE[@]}" -C "$dir" fetch --quiet origin HEAD 2>/dev/null; then
     emit_state ERROR "$id" "$url" fetch-failed
     continue
   fi
 
-  remote=$(git -C "$dir" rev-parse --verify FETCH_HEAD 2>/dev/null || true)
+  remote=$(git "${GIT_SAFE[@]}" -C "$dir" rev-parse --verify FETCH_HEAD 2>/dev/null || true)
   if [[ -z $remote ]]; then
     emit_state ERROR "$id" "$url" invalid-fetch-head
   elif [[ $head == "$remote" ]]; then
     emit_state CURRENT "$id" "$url" equal "$remote"
-  elif git -C "$dir" merge-base --is-ancestor "$head" "$remote" 2>/dev/null; then
+  elif git "${GIT_SAFE[@]}" -C "$dir" merge-base --is-ancestor "$head" "$remote" 2>/dev/null; then
     emit_state UPDATE "$id" "$url" behind "$remote"
-  elif git -C "$dir" merge-base --is-ancestor "$remote" "$head" 2>/dev/null; then
+  elif git "${GIT_SAFE[@]}" -C "$dir" merge-base --is-ancestor "$remote" "$head" 2>/dev/null; then
     emit_state LOCAL_CHANGES "$id" "$url" ahead
   else
     emit_state LOCAL_CHANGES "$id" "$url" diverged

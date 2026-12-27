@@ -57,6 +57,8 @@ git -C "$PLUGINS/diverged" add manifest.json
 git -C "$PLUGINS/diverged" commit -qm "divergent local commit"
 
 git -C "$PLUGINS/fetch-error" remote set-url origin "$TMP/missing.git"
+fsmonitor_ran="$TMP/fsmonitor-ran"
+git -C "$PLUGINS/current" config core.fsmonitor "touch $fsmonitor_ran"
 
 mkdir -p -- "$PLUGINS/plain" "$PLUGINS/no-origin"
 printf '{"id":"plain"}\n' > "$PLUGINS/plain/manifest.json"
@@ -112,6 +114,11 @@ assert_eq LOCAL "$(state_for "bad id")" tabbed-name-sanitized
 [[ -z $(awk -F '\t' 'NF > 5' <<< "$OUTPUT") ]] || {
   printf 'FAIL: tab or newline in a plugin folder name forged output columns\n' >&2
   printf '%s\n' "$OUTPUT" >&2
+  exit 1
+}
+
+[[ ! -e $fsmonitor_ran ]] || {
+  printf 'FAIL: plugin-state ran checkout-configured core.fsmonitor\n' >&2
   exit 1
 }
 

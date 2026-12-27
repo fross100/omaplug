@@ -25,6 +25,8 @@ make_plugin() {
 }
 
 for id in good fail slow dirty detached; do make_plugin "$id"; done
+helper_fsmonitor_ran="$TMP/helper-fsmonitor-ran"
+git -C "$PLUGINS/good" config core.fsmonitor "touch $helper_fsmonitor_ran"
 printf '\n' >> "$PLUGINS/dirty/manifest.json"
 git -C "$PLUGINS/detached" checkout -q --detach
 ln -s -- "$PLUGINS/good" "$PLUGINS/linked"
@@ -114,6 +116,10 @@ assert_line $'done\t1\t6' "$STATUS"
 }
 assert_line 'plugin update good --yes' "$LOG"
 assert_line 'plugin update fail --yes' "$LOG"
+[[ ! -e $helper_fsmonitor_ran ]] || {
+  printf 'FAIL: update-helper ran checkout-configured core.fsmonitor\n' >&2
+  exit 1
+}
 [[ $(wc -l < "$LOG") -eq 2 ]] || {
   printf 'FAIL: invalid plugin id reached omarchy\n' >&2
   cat "$LOG" >&2
