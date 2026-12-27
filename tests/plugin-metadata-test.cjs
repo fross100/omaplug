@@ -79,12 +79,31 @@ try {
   legacyGit('commit', '-qm', 'initial');
   legacyGit('remote', 'add', 'origin', 'https://github.com/example/legacy.git');
   const legacyCommit = legacyGit('rev-parse', 'HEAD');
+  // A checkout-local core.fsmonitor must never run during the metadata scan.
+  const fsmonitorMarker = path.join(temporary, 'legacy-fsmonitor-ran');
+  legacyGit('config', 'core.fsmonitor', 'touch ' + fsmonitorMarker);
+
+  // A symlinked local checkout is listed for metadata, but its Git state is
+  // not inspected (the update checker already treats symlinks as local).
+  const linkedTarget = path.join(temporary, 'dev-linked');
+  fs.mkdirSync(linkedTarget, { recursive: true });
+  const linkedGit = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null',
+    '-c', 'commit.gpgsign=false', '-C', linkedTarget, ...args], { env: gitEnv, encoding: 'utf8' }).trim();
+  linkedGit('init', '-q', '-b', 'main');
+  linkedGit('config', 'user.name', 'Omaplug Tests');
+  linkedGit('config', 'user.email', 'omaplug-tests@example.invalid');
+  fs.writeFileSync(path.join(linkedTarget, 'manifest.json'), JSON.stringify({ id: 'linked.plugin' }));
+  linkedGit('add', 'manifest.json');
+  linkedGit('commit', '-qm', 'initial');
+  linkedGit('remote', 'add', 'origin', 'https://github.com/example/linked.git');
+  fs.symlinkSync(linkedTarget, path.join(temporary, '.config/omarchy/plugins/linked-folder'), 'dir');
 
   const catalog = JSON.stringify([
     { id: 'omarchy.clock', firstParty: true, enabled: true, kinds: ['bar-widget'] },
     { id: 'test.plugin', enabled: false, kinds: ['panel'] },
     { id: 'git.plugin', enabled: false, kinds: ['panel'] },
     { id: 'legacy.plugin', enabled: false, kinds: ['panel'] },
+    { id: 'linked.plugin', enabled: false, kinds: ['panel'] },
     { id: 'catalog.only', enabled: true, kinds: ['panel'] }
   ]);
   context.marketplaceMap = {
@@ -135,13 +154,24 @@ try {
   assert.equal(context.pluginRepos['git.plugin'], undefined);
   // Folder-keyed repo/update data still attaches to the manifest-id row.
   assert.equal(metadataById['legacy.plugin'].repoKey, 'legacy-folder');
+  assert.equal(metadataById['legacy.plugin'].repoUrl, 'https://github.com/example/legacy.git');
   assert.equal(context.pluginCommits['legacy-folder'], legacyCommit);
   assert.equal(context.pluginRepos['legacy-folder'], 'https://github.com/example/legacy.git');
+  assert.equal(fs.existsSync(fsmonitorMarker), false,
+    'plugin metadata scan ran checkout-configured core.fsmonitor');
   const legacyRow = context.pluginRows.find(row => row.id === 'legacy.plugin');
   assert.equal(legacyRow.sourceKey, 'legacy-folder');
   assert.equal(context.pluginCommits[legacyRow.sourceKey], legacyCommit);
   assert.equal(context.pluginRepos[legacyRow.sourceKey], 'https://github.com/example/legacy.git');
   assert.equal(context.pluginRows.find(row => row.id === 'test.plugin').sourceKey, 'test plugin');
+  // Symlinked checkouts still list their manifest data, without Git probing.
+  assert.equal(metadataById['linked.plugin'].repoKey, 'linked-folder');
+  assert.equal(metadataById['linked.plugin'].repoUrl, '');
+  assert.equal(metadataById['linked.plugin'].commit, '');
+  assert.equal(metadataById['linked.plugin'].dirty, false);
+  assert.equal(context.pluginRepos['linked-folder'], undefined);
+  assert.equal(context.pluginCommits['linked-folder'], undefined);
+  assert.equal(context.pluginRows.find(row => row.id === 'linked.plugin').sourceKey, 'linked-folder');
   console.log('plugin-metadata-test: ok');
   const page = fs.readFileSync(path.join(__dirname, '../panel/updates/Page.qml'), 'utf8');
   const start = page.indexOf('  function verificationText(');

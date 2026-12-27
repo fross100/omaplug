@@ -54,19 +54,35 @@ def text(value, limit):
     return value[:limit] if isinstance(value, str) else None
 
 
+GIT_SAFE = (
+    "-c", "core.fsmonitor=false",
+    "-c", "core.hooksPath=/dev/null",
+    "-c", "protocol.ext.allow=never",
+    "-c", "core.sshCommand=false",
+    "-c", "credential.helper=",
+)
+
+
 def git(directory, *args):
+    env = dict(os.environ)
+    env.update({
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_OPTIONAL_LOCKS": "0",
+    })
     try:
         result = subprocess.run(
-            ["git", "-C", str(directory), *args],
-            capture_output=True, text=True, timeout=5,
+            ["git", "--no-pager", *GIT_SAFE, "-C", str(directory), *args],
+            capture_output=True, text=True, timeout=5, env=env,
         )
     except (OSError, subprocess.SubprocessError):
         return ""
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def repo_fields(directory, first_party):
-    if first_party or not (directory / ".git").is_dir():
+def repo_fields(directory, first_party, linked=False):
+    if first_party or linked or (directory / ".git").is_symlink() or not (directory / ".git").is_dir():
         return "", "", False
     url = git(directory, "remote", "get-url", "origin")
     commit = git(directory, "rev-parse", "HEAD")
@@ -74,7 +90,7 @@ def repo_fields(directory, first_party):
     return url, commit, dirty
 
 
-def collect(manifest, first_party):
+def collect(manifest, first_party, linked=False):
     try:
         info = manifest.stat()
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_MANIFEST_BYTES:
@@ -98,7 +114,7 @@ def collect(manifest, first_party):
     else:
         kinds_out = None
 
-    url, commit, dirty = repo_fields(manifest.parent, first_party)
+    url, commit, dirty = repo_fields(manifest.parent, first_party, linked)
     return {
         "id": text(data.get("id"), 128),
         "name": text(data.get("name"), 128),
@@ -117,7 +133,7 @@ def collect(manifest, first_party):
     }
 
 
-def manifest_files(base, depth, ancestors, out):
+def manifest_files(base, depth, ancestors, out, linked=False):
     try:
         entries = list(os.scandir(base))
     except OSError:
@@ -138,11 +154,12 @@ def manifest_files(base, depth, ancestors, out):
                 key = (info.st_dev, info.st_ino)
                 if key in ancestors:
                     continue
-                manifest_files(entry.path, child_depth, ancestors | {key}, out)
+                manifest_files(entry.path, child_depth, ancestors | {key}, out,
+                               linked or entry.is_symlink())
             elif entry.is_file(follow_symlinks=True) and (
                     entry.name == "manifest.json"
                     or entry.name.endswith(".manifest.json")):
-                out.append(Path(entry.path))
+                out.append((Path(entry.path), linked or entry.is_symlink()))
         except OSError:
             continue
 
@@ -156,7 +173,7 @@ def main():
             continue
         files = []
         manifest_files(base, 0, frozenset(), files)
-        jobs.extend((path, first_party) for path in files)
+        jobs.extend((path, first_party, linked) for path, linked in files)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = pool.map(lambda job: collect(*job), jobs)

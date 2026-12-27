@@ -28,6 +28,12 @@ shift
 
 PLUGINS_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
 
+# Never let a plugin checkout's local Git config run commands (fsmonitor,
+# hooks, external transports) while checking or updating it.
+GIT_SAFE=(-c core.fsmonitor=false -c core.hooksPath=/dev/null
+          -c protocol.ext.allow=never -c core.sshCommand=false
+          -c credential.helper=)
+
 write_status() {
   printf '%s\n' "$1"
 }
@@ -54,11 +60,11 @@ preflight_error() {
     printf 'plugin became a symlink after the update check'
   elif [[ ! -d $dir/.git ]]; then
     printf 'plugin is no longer a direct git checkout'
-  elif ! git -C "$dir" rev-parse --verify HEAD >/dev/null 2>&1; then
+  elif ! git "${GIT_SAFE[@]}" -C "$dir" rev-parse --verify HEAD >/dev/null 2>&1; then
     printf 'plugin has no commit to update'
-  elif ! git -C "$dir" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
+  elif ! git "${GIT_SAFE[@]}" -C "$dir" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
     printf 'plugin is on a detached HEAD'
-  elif ! changes=$(git -C "$dir" status --porcelain --untracked-files=normal 2>/dev/null); then
+  elif ! changes=$(git "${GIT_SAFE[@]}" -C "$dir" status --porcelain --untracked-files=normal 2>/dev/null); then
     printf 'could not inspect plugin changes'
   elif [[ -n $changes ]]; then
     printf 'plugin gained local changes after the update check'
@@ -101,12 +107,12 @@ for spec in "$@"; do
     # Never let the native updater re-fetch origin HEAD: fetch and fast-forward
     # to the exact checked commit, so an upstream change in the check/apply
     # window can never be checked out. Fail closed if it is unavailable.
-    if ! timeout -k 2 60 git -C "$dir" fetch --quiet --no-tags origin "$expected"; then
+    if ! timeout -k 2 60 git "${GIT_SAFE[@]}" -C "$dir" fetch --quiet --no-tags origin "$expected"; then
       write_status $'failed\t'"$id"$'\tcould not fetch the checked commit'
       failed=$((failed + 1))
       continue
     fi
-    if ! git -C "$dir" merge-base --is-ancestor HEAD "$expected"; then
+    if ! git "${GIT_SAFE[@]}" -C "$dir" merge-base --is-ancestor HEAD "$expected"; then
       write_status $'failed\t'"$id"$'\tchecked commit is not a fast-forward'
       failed=$((failed + 1))
       continue
@@ -124,7 +130,7 @@ for spec in "$@"; do
       failed=$((failed + 1))
       continue
     }
-    if ! git -C "$dir" worktree add --quiet --detach "$candidate" "$expected" >/dev/null 2>&1; then
+    if ! git "${GIT_SAFE[@]}" -C "$dir" worktree add --quiet --detach "$candidate" "$expected" >/dev/null 2>&1; then
       rm -rf -- "$candidate"
       write_status $'failed\t'"$id"$'\tcannot stage the checked commit'
       failed=$((failed + 1))
@@ -132,19 +138,19 @@ for spec in "$@"; do
     fi
     if ! out=$(timeout -k 2 60 omarchy plugin validate "$candidate" 2>&1 | { head -c 8000; cat >/dev/null; }; exit "${PIPESTATUS[0]}"); then
       detail=$(one_line "$out")
-      git -C "$dir" worktree remove --force "$candidate" >/dev/null 2>&1 || {
+      git "${GIT_SAFE[@]}" -C "$dir" worktree remove --force "$candidate" >/dev/null 2>&1 || {
         rm -rf -- "$candidate"
-        git -C "$dir" worktree prune >/dev/null 2>&1 || true
+        git "${GIT_SAFE[@]}" -C "$dir" worktree prune >/dev/null 2>&1 || true
       }
       write_status $'failed\t'"$id"$'\tchecked commit failed validation before install: '"$detail"
       failed=$((failed + 1))
       continue
     fi
-    git -C "$dir" worktree remove --force "$candidate" >/dev/null 2>&1 || {
+    git "${GIT_SAFE[@]}" -C "$dir" worktree remove --force "$candidate" >/dev/null 2>&1 || {
       rm -rf -- "$candidate"
-      git -C "$dir" worktree prune >/dev/null 2>&1 || true
+      git "${GIT_SAFE[@]}" -C "$dir" worktree prune >/dev/null 2>&1 || true
     }
-    if ! git -C "$dir" merge --ff-only "$expected" >/dev/null 2>&1; then
+    if ! git "${GIT_SAFE[@]}" -C "$dir" merge --ff-only "$expected" >/dev/null 2>&1; then
       write_status $'failed\t'"$id"$'\tcannot fast-forward to the checked commit'
       failed=$((failed + 1))
       continue
