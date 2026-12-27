@@ -18,7 +18,7 @@ try {
   context.Presentation = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../panel/Presentation.js'), 'utf8')
     .replace(/^\.pragma library\s*/, ''), context.Presentation);
-  for (const name of ['parseCommandJson', 'applyPluginList', 'applyPluginMetadata', 'mergeMarketplaceMetadata', 'applyMarketplaceCatalog', 'basedOnFields', 'pluginIconFields', 'leadingIconGlyph']) {
+  for (const name of ['parseCommandJson', 'applyPluginList', 'applyPluginMetadata', 'clearPluginEvidence', 'mergeMarketplaceMetadata', 'applyMarketplaceCatalog', 'basedOnFields', 'pluginIconFields', 'leadingIconGlyph']) {
     const start = source.indexOf('  function ' + name + '(');
     assert.notEqual(start, -1);
     const end = source.indexOf('\n  }', start) + 4;
@@ -178,6 +178,10 @@ try {
   assert.equal(context.pluginCommits['linked-folder'], undefined);
   assert.equal(context.pluginStatusOk['linked-folder'], undefined);
   assert.equal(context.pluginRows.find(row => row.id === 'linked.plugin').sourceKey, 'linked-folder');
+  context.clearPluginEvidence();
+  assert.equal(Object.keys(context.pluginCommits).length, 0);
+  assert.equal(Object.keys(context.pluginDirty).length, 0);
+  assert.equal(Object.keys(context.pluginStatusOk).length, 0);
   console.log('plugin-metadata-test: ok');
   const page = fs.readFileSync(path.join(__dirname, '../panel/updates/Page.qml'), 'utf8');
   const start = page.indexOf('  function verificationText(');
@@ -192,6 +196,7 @@ try {
   context.incomingCommits = { folder: 'b'.repeat(40) };
   context.marketplaceFetching = false;
   context.marketplaceFetchFailed = false;
+  context.updateDetails = {};
   assert.equal(context.verificationText('listed', 'folder'), 'Update Unverified');
   assert.equal(context.verificationText('unlisted', 'folder'), 'Not listed');
   context.updateStates.folder = 'CURRENT';
@@ -206,6 +211,15 @@ try {
   context.localDirty = { folder: true };
   assert.equal(context.verificationText('listed', 'folder'), 'Modified');
   context.localDirty = {};
+  // A newer update check reporting local changes overrides cached metadata.
+  context.updateStates.folder = 'LOCAL_CHANGES';
+  assert.equal(context.verificationText('listed', 'folder'), 'Modified');
+  context.updateStates.folder = 'ERROR';
+  context.updateDetails = { folder: 'inspect-failed' };
+  assert.equal(context.verificationText('listed', 'folder'), 'Unverified');
+  context.updateDetails = {};
+  context.updateStates.folder = 'CURRENT';
+  assert.equal(context.verificationText('listed', 'folder'), 'Verified');
   context.localCommits.folder = 'different';
   assert.equal(context.verificationText('listed', 'folder'), 'Update Unverified');
   context.marketplaceMap.listed.verified = false;

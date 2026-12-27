@@ -70,11 +70,19 @@ Panel {
       root.refreshPlugins()
     }
   }
+  function clearPluginEvidence() {
+    root.pluginCommits = {}
+    root.pluginDirty = {}
+    root.pluginStatusOk = {}
+  }
+
   property Process pluginManifestProcess: Process {
     onExited: function(exitCode) {
       if (exitCode === 0) {
         var metadata = root.applyPluginMetadata(pluginManifestStdout.text)
         root.queuePluginMigrations(metadata)
+      } else {
+        root.clearPluginEvidence()
       }
       root.runQueuedRefresh()
     }
@@ -1063,6 +1071,28 @@ Panel {
     for (var k in root.updateStates) st[k] = root.updateStates[k]
     st[key] = state
     root.updateStates = st
+    // A newer check is fresh evidence about the checkout: local changes or an
+    // unreadable status must invalidate the metadata scan's clean result.
+    if (state === "LOCAL_CHANGES") {
+      var dirtyNow = {}
+      for (var dk in (root.pluginDirty || {})) dirtyNow[dk] = root.pluginDirty[dk]
+      dirtyNow[key] = true
+      root.pluginDirty = dirtyNow
+    } else if (state === "CURRENT" || state === "UPDATE") {
+      var clean = {}
+      for (var ck in (root.pluginDirty || {})) clean[ck] = root.pluginDirty[ck]
+      delete clean[key]
+      root.pluginDirty = clean
+      var okNow = {}
+      for (var ok in (root.pluginStatusOk || {})) okNow[ok] = root.pluginStatusOk[ok]
+      okNow[key] = true
+      root.pluginStatusOk = okNow
+    } else if (state === "ERROR" && String(parts[3] || "").trim() === "inspect-failed") {
+      var badNow = {}
+      for (var bk in (root.pluginStatusOk || {})) badNow[bk] = root.pluginStatusOk[bk]
+      badNow[key] = false
+      root.pluginStatusOk = badNow
+    }
     if (state !== "CHECK") {
       var details = {}
       for (var d in root.updateDetails) details[d] = root.updateDetails[d]

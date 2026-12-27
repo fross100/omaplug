@@ -70,6 +70,8 @@ console.log('refresh-queue-test: ok');
   context.updateDetails = {};
   context.incomingCommits = {};
   context.pluginRepos = {};
+  context.pluginDirty = {};
+  context.pluginStatusOk = {};
   context.updateCheckSeen = {};
   context.updateCheckRows = [];
   context.updateCheckLineBuf = '';
@@ -91,6 +93,16 @@ console.log('refresh-queue-test: ok');
   assert.equal(context.updateDetails.ok, 'behind');
   assert.equal(context.incomingCommits.ok, commit);
 
+  // A newer check reporting local changes or an unreadable status replaces
+  // the old clean evidence used by the verification badge.
+  context.applyUpdateCheckLine('LOCAL_CHANGES\tlocal\thttps://example.invalid/local.git\tmodified\t');
+  assert.equal(context.pluginDirty.local, true);
+  context.applyUpdateCheckLine('CURRENT\tlocal\thttps://example.invalid/local.git\tequal\t' + commit);
+  assert.equal(context.pluginDirty.local, undefined);
+  assert.equal(context.pluginStatusOk.local, true);
+  context.applyUpdateCheckLine('ERROR\tinspect\thttps://example.invalid/inspect.git\tinspect-failed\t');
+  assert.equal(context.pluginStatusOk.inspect, false);
+
   context.applyUpdateCheckLine('CHECK\tok');
   assert.equal(context.updateStates.ok, 'CHECK');
   assert.equal(context.updateDetails.ok, 'behind', 'CHECK must not wipe the known detail');
@@ -101,7 +113,7 @@ console.log('refresh-queue-test: ok');
   assert.equal(context.updateStates.ok, 'ERROR');
   assert.equal(context.updateStates.missing, 'ERROR');
   assert.equal(context.updateDetails.missing, 'no-result');
-  assert.equal(context.updateSummary, 'No updates available (3 errors)');
+  assert.equal(context.updateSummary, 'No updates available (4 errors)');
 
   // The updates page turns raw detail tokens into readable reasons.
   const pageStart = updates.indexOf('  function updateDetailText(');
@@ -112,6 +124,20 @@ console.log('refresh-queue-test: ok');
   assert.equal(context.updateDetailText('c'), 'weird token');
 }
 console.log('update-detail-test: ok');
+
+{
+  const context = vm.createContext({ console });
+  context.root = context;
+  context.pluginCommits = { a: 'a'.repeat(40) };
+  context.pluginDirty = { a: true };
+  context.pluginStatusOk = { a: true };
+  loadFunction(context, panel, 'clearPluginEvidence');
+  context.clearPluginEvidence();
+  assert.equal(Object.keys(context.pluginCommits).length, 0);
+  assert.equal(Object.keys(context.pluginDirty).length, 0);
+  assert.equal(Object.keys(context.pluginStatusOk).length, 0);
+}
+console.log('clear-evidence-test: ok');
 
 // Marketplace fetch skips the re-parse once this panel has loaded the catalog.
 {
@@ -139,6 +165,8 @@ console.log('marketplace-skip-test: ok');
 assert.match(panel, /pendingUpdateCount > 0 \? "No updates in scope" : "Up to date"/);
 assert.match(row, /!localDirty/);
 assert.match(row, /localStatusOk/);
+assert.match(row, /statusUnknown/);
+assert.match(panel, /root\.clearPluginEvidence\(\)/);
 assert.match(row, /pluginRow\.modified \? "Modified"/);
 assert.match(updates, /statusText\(key\)[^]*detailSuffix/);
 console.log('panel-state-test: ok');

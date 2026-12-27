@@ -122,8 +122,15 @@ Item {
         && localDirty[String(sourceKey)] === true
       var statusOk = typeof localStatusOk !== "undefined" && !!localStatusOk
         && localStatusOk[String(sourceKey)] === true
-      if (entry.verified === true && snapshot !== "" && local !== "" && snapshot === local)
-        return !statusOk ? "Unverified" : dirty ? "Modified" : "Verified"
+      var state = updateStates[String(sourceKey)]
+      var inspectFailed = state === "ERROR"
+        && String((typeof updateDetails !== "undefined" && updateDetails
+          ? updateDetails[String(sourceKey)] : "") || "") === "inspect-failed"
+      if (entry.verified === true && snapshot !== "" && local !== "" && snapshot === local) {
+        if (state === "LOCAL_CHANGES" || dirty) return "Modified"
+        if (!statusOk || inspectFailed) return "Unverified"
+        return "Verified"
+      }
       if (entry.verified === true && snapshot !== "" && local !== "" && snapshot !== local) return "Update Unverified"
       if (entry.snapshotStatus === "update-unverified") return "Update Unverified"
       return "Unverified"

@@ -47,8 +47,9 @@ Item {
   readonly property string snapshotCommit: listed ? String(marketplaceEntry.snapshotCommit || "") : ""
   readonly property bool commitKnown: snapshotCommit !== "" && localCommit !== ""
   readonly property bool commitMatches: commitKnown && snapshotCommit === localCommit
+  readonly property bool statusUnknown: updateState === "ERROR" && updateDetail === "inspect-failed"
   readonly property bool verified: listed && marketplaceEntry.verified === true && commitMatches
-    && localStatusOk && !localDirty && updateState !== "LOCAL_CHANGES"
+    && localStatusOk && !localDirty && updateState !== "LOCAL_CHANGES" && !statusUnknown
   readonly property bool modified: listed && marketplaceEntry.verified === true && commitMatches
     && ((localStatusOk && localDirty) || updateState === "LOCAL_CHANGES")
   readonly property bool updateUnverified: listed && (
