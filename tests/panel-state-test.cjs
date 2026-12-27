@@ -138,6 +138,7 @@ console.log('marketplace-skip-test: ok');
 // UI invariants that are hard to exercise without the shell.
 assert.match(panel, /pendingUpdateCount > 0 \? "No updates in scope" : "Up to date"/);
 assert.match(row, /!localDirty/);
+assert.match(row, /localStatusOk/);
 assert.match(row, /pluginRow\.modified \? "Modified"/);
 assert.match(updates, /statusText\(key\)[^]*detailSuffix/);
 console.log('panel-state-test: ok');

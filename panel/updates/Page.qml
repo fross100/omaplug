@@ -25,6 +25,7 @@ Item {
   required property var incomingCommits
   required property var updateDetails
   required property var localDirty
+  required property var localStatusOk
   required property bool marketplaceFetching
   required property bool marketplaceFetchFailed
   required property bool checking
@@ -119,8 +120,10 @@ Item {
       var snapshot = String(entry.snapshotCommit || "")
       var dirty = typeof localDirty !== "undefined" && !!localDirty
         && localDirty[String(sourceKey)] === true
+      var statusOk = typeof localStatusOk !== "undefined" && !!localStatusOk
+        && localStatusOk[String(sourceKey)] === true
       if (entry.verified === true && snapshot !== "" && local !== "" && snapshot === local)
-        return dirty ? "Modified" : "Verified"
+        return !statusOk ? "Unverified" : dirty ? "Modified" : "Verified"
       if (entry.verified === true && snapshot !== "" && local !== "" && snapshot !== local) return "Update Unverified"
       if (entry.snapshotStatus === "update-unverified") return "Update Unverified"
       return "Unverified"

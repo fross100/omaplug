@@ -77,17 +77,22 @@ def git(directory, *args):
             capture_output=True, text=True, timeout=5, env=env,
         )
     except (OSError, subprocess.SubprocessError):
-        return ""
-    return result.stdout.strip() if result.returncode == 0 else ""
+        return False, ""
+    if result.returncode != 0:
+        return False, ""
+    return True, result.stdout.strip()
 
 
 def repo_fields(directory, first_party, linked=False):
     if first_party or linked or (directory / ".git").is_symlink() or not (directory / ".git").is_dir():
-        return "", "", False
-    url = git(directory, "remote", "get-url", "origin")
-    commit = git(directory, "rev-parse", "HEAD")
-    dirty = bool(git(directory, "status", "--porcelain", "--untracked-files=normal"))
-    return url, commit, dirty
+        return "", "", False, False
+    _, url = git(directory, "remote", "get-url", "origin")
+    head_ok, commit = git(directory, "rev-parse", "HEAD")
+    if not head_ok:
+        commit = ""
+    status_ok, changes = git(directory, "status", "--porcelain", "--untracked-files=normal")
+    dirty = status_ok and bool(changes)
+    return url, commit, dirty, status_ok
 
 
 def collect(manifest, first_party, linked=False):
@@ -114,7 +119,7 @@ def collect(manifest, first_party, linked=False):
     else:
         kinds_out = None
 
-    url, commit, dirty = repo_fields(manifest.parent, first_party, linked)
+    url, commit, dirty, status_ok = repo_fields(manifest.parent, first_party, linked)
     return {
         "id": text(data.get("id"), 128),
         "name": text(data.get("name"), 128),
@@ -130,6 +135,7 @@ def collect(manifest, first_party, linked=False):
         "repoUrl": url,
         "commit": commit,
         "dirty": dirty,
+        "statusOk": status_ok,
     }
 
 

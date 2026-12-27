@@ -18,6 +18,7 @@ Item {
   required property bool marketplaceUnavailable
   required property string localCommit
   required property bool localDirty
+  required property bool localStatusOk
   required property string repoUrl
   required property bool repoKnown
   required property string updateState
@@ -47,9 +48,9 @@ Item {
   readonly property bool commitKnown: snapshotCommit !== "" && localCommit !== ""
   readonly property bool commitMatches: commitKnown && snapshotCommit === localCommit
   readonly property bool verified: listed && marketplaceEntry.verified === true && commitMatches
-    && !localDirty && updateState !== "LOCAL_CHANGES"
+    && localStatusOk && !localDirty && updateState !== "LOCAL_CHANGES"
   readonly property bool modified: listed && marketplaceEntry.verified === true && commitMatches
-    && (localDirty || updateState === "LOCAL_CHANGES")
+    && ((localStatusOk && localDirty) || updateState === "LOCAL_CHANGES")
   readonly property bool updateUnverified: listed && (
     (!verified && !modified && marketplaceEntry.snapshotStatus === "update-unverified")
     || (marketplaceEntry.verified === true && commitKnown && !commitMatches))

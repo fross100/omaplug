@@ -165,6 +165,7 @@ Panel {
   // snapshot and never call a locally modified checkout Verified.
   property var pluginCommits: ({})
   property var pluginDirty: ({})
+  property var pluginStatusOk: ({})
 
   function marketplaceEntry(id) {
     return root.marketplaceMap[String(id)] || null
@@ -1862,6 +1863,7 @@ Panel {
     var repos = {}
     var commits = {}
     var dirty = {}
+    var statusOk = {}
     var lines = String(text || "").trim().split("\n")
     for (var i = 0; i < lines.length; i++) {
       try {
@@ -1877,6 +1879,7 @@ Panel {
             if (typeof item.commit === "string" && /^[0-9a-f]{40}$/.test(item.commit))
               commits[repoKey] = item.commit
             if (item.dirty === true) dirty[repoKey] = true
+            if (item.statusOk === true) statusOk[repoKey] = true
           }
         }
       } catch (e) { }
@@ -1885,6 +1888,7 @@ Panel {
     root.pluginRepos = repos
     root.pluginCommits = commits
     root.pluginDirty = dirty
+    root.pluginStatusOk = statusOk
     var rows = []
     if (root.pluginRows.length === 0) {
       for (var id in metadata) {
@@ -2786,6 +2790,7 @@ Panel {
             marketplaceUnavailable: !pluginRow.modelData.firstParty && root.marketplaceFetchFailed
             localCommit: root.pluginCommits[String(pluginRow.modelData.sourceKey)] || ""
             localDirty: root.pluginDirty[String(pluginRow.modelData.sourceKey)] === true
+            localStatusOk: root.pluginStatusOk[String(pluginRow.modelData.sourceKey)] === true
             repoUrl: root.pluginRepos[String(pluginRow.modelData.sourceKey)] || ""
             repoKnown: root.pluginRepos[String(pluginRow.modelData.sourceKey)] !== undefined
             updateState: String(root.updateStates[String(pluginRow.modelData.sourceKey)] || "")
@@ -2924,6 +2929,7 @@ Panel {
       marketplaceMap: root.marketplaceMap
       localCommits: root.pluginCommits
       localDirty: root.pluginDirty
+      localStatusOk: root.pluginStatusOk
       incomingCommits: root.incomingCommits
       marketplaceFetching: root.marketplaceFetching
       marketplaceFetchFailed: root.marketplaceFetchFailed

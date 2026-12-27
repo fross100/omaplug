@@ -149,14 +149,18 @@ try {
   assert.equal(metadataById['huge.plugin'], undefined);
   assert.equal(metadataById['git.plugin'].commit, gitCommit);
   assert.equal(metadataById['git.plugin'].dirty, true);
+  assert.equal(metadataById['git.plugin'].statusOk, true);
   assert.equal(context.pluginCommits['git.plugin'], gitCommit);
   assert.equal(context.pluginDirty['git.plugin'], true);
+  assert.equal(context.pluginStatusOk['git.plugin'], true);
   assert.equal(context.pluginRepos['git.plugin'], undefined);
   // Folder-keyed repo/update data still attaches to the manifest-id row.
   assert.equal(metadataById['legacy.plugin'].repoKey, 'legacy-folder');
   assert.equal(metadataById['legacy.plugin'].repoUrl, 'https://github.com/example/legacy.git');
+  assert.equal(metadataById['legacy.plugin'].statusOk, true);
   assert.equal(context.pluginCommits['legacy-folder'], legacyCommit);
   assert.equal(context.pluginRepos['legacy-folder'], 'https://github.com/example/legacy.git');
+  assert.equal(context.pluginStatusOk['legacy-folder'], true);
   assert.equal(fs.existsSync(fsmonitorMarker), false,
     'plugin metadata scan ran checkout-configured core.fsmonitor');
   const legacyRow = context.pluginRows.find(row => row.id === 'legacy.plugin');
@@ -169,8 +173,10 @@ try {
   assert.equal(metadataById['linked.plugin'].repoUrl, '');
   assert.equal(metadataById['linked.plugin'].commit, '');
   assert.equal(metadataById['linked.plugin'].dirty, false);
+  assert.equal(metadataById['linked.plugin'].statusOk, false);
   assert.equal(context.pluginRepos['linked-folder'], undefined);
   assert.equal(context.pluginCommits['linked-folder'], undefined);
+  assert.equal(context.pluginStatusOk['linked-folder'], undefined);
   assert.equal(context.pluginRows.find(row => row.id === 'linked.plugin').sourceKey, 'linked-folder');
   console.log('plugin-metadata-test: ok');
   const page = fs.readFileSync(path.join(__dirname, '../panel/updates/Page.qml'), 'utf8');
@@ -191,7 +197,12 @@ try {
   context.updateStates.folder = 'CURRENT';
   assert.equal(context.verificationText('listed', 'folder'), 'Update Unverified');
   context.marketplaceMap.listed.verified = true;
+  context.localStatusOk = { folder: true };
   assert.equal(context.verificationText('listed', 'folder'), 'Verified');
+  // A failed status inspection is not a clean checkout.
+  context.localStatusOk = {};
+  assert.equal(context.verificationText('listed', 'folder'), 'Unverified');
+  context.localStatusOk = { folder: true };
   context.localDirty = { folder: true };
   assert.equal(context.verificationText('listed', 'folder'), 'Modified');
   context.localDirty = {};
@@ -254,6 +265,24 @@ try {
   assert.deepEqual(Array.from(context.autoCheckSettingsProcess.command),
     ['omarchy', 'bar', 'set', 'omaplug', 'autoCheckIntervalHours', '3', '--json']);
   console.log('auto-check-settings-cli-test: ok');
+
+  // Git HEAD can be read while git status fails; that must not look clean.
+  const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const fakeBin = path.join(temporary, 'fakebin');
+  fs.mkdirSync(fakeBin, { recursive: true });
+  fs.writeFileSync(path.join(fakeBin, 'git'), '#!/bin/bash\n' +
+    'for a in "$@"; do\n  if [[ $a == status ]]; then exit 1; fi\ndone\n' +
+    'exec ' + JSON.stringify(realGit) + ' "$@"\n', { mode: 0o755 });
+  const failedOutput = execFileSync('python3', [path.join(__dirname, '..', 'plugin-metadata.py'), '/nonexistent'], {
+    env: { ...process.env, HOME: temporary, PATH: fakeBin + ':' + process.env.PATH },
+    encoding: 'utf8'
+  });
+  const failedMeta = Object.fromEntries(failedOutput.trim().split('\n')
+    .map(line => JSON.parse(line)).map(item => [item.id, item]));
+  assert.equal(failedMeta['legacy.plugin'].commit, legacyCommit);
+  assert.equal(failedMeta['legacy.plugin'].dirty, false);
+  assert.equal(failedMeta['legacy.plugin'].statusOk, false);
+  console.log('status-failure-test: ok');
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });
 }
