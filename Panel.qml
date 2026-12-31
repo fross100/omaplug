@@ -1162,15 +1162,36 @@ Panel {
     for (var oldKey in root.updateStates) states[oldKey] = root.updateStates[oldKey]
     var details = {}
     for (var oldDetail in root.updateDetails) details[oldDetail] = root.updateDetails[oldDetail]
+    var commits = {}
+    for (var oldCommit in root.pluginCommits) commits[oldCommit] = root.pluginCommits[oldCommit]
+    var dirty = {}
+    for (var oldDirty in root.pluginDirty) dirty[oldDirty] = root.pluginDirty[oldDirty]
+    var statusOk = {}
+    for (var oldOk in root.pluginStatusOk) statusOk[oldOk] = root.pluginStatusOk[oldOk]
+    var evidenceChanged = false
     for (var i = 0; i < root.updateCheckRows.length; i++) {
       var sourceKey = root.updateCheckRows[i].sourceKey
       if (!root.updateCheckSeen[sourceKey] || !states[sourceKey] || states[sourceKey] === "CHECK") {
         states[sourceKey] = "ERROR"
         if (!details[sourceKey]) details[sourceKey] = "no-result"
+        // No result means this checkout was not inspected: drop old evidence
+        // so neither view can keep showing Verified from an earlier run.
+        if (commits[sourceKey] !== undefined || dirty[sourceKey] !== undefined
+            || statusOk[sourceKey] !== false) {
+          delete commits[sourceKey]
+          delete dirty[sourceKey]
+          statusOk[sourceKey] = false
+          evidenceChanged = true
+        }
       }
     }
     root.updateDetails = details
     root.updateStates = states
+    if (evidenceChanged) {
+      root.pluginCommits = commits
+      root.pluginDirty = dirty
+      root.pluginStatusOk = statusOk
+    }
     var updates = 0
     var errors = 0
     for (var key in root.updateStates) {

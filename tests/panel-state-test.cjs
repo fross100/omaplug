@@ -116,12 +116,25 @@ console.log('refresh-queue-test: ok');
   assert.equal(context.updateStates.ok, 'CHECK');
   assert.equal(context.updateDetails.ok, 'behind', 'CHECK must not wipe the known detail');
 
+  context.pluginCommits.missing = 'e'.repeat(40);
+  context.pluginDirty.missing = false;
+  context.pluginStatusOk.missing = true;
+  context.pluginCommits.ok = localHead;
+  context.pluginDirty.ok = false;
+  context.pluginStatusOk.ok = true;
   context.updateCheckRows = [{ sourceKey: 'bad' }, { sourceKey: 'ok' }, { sourceKey: 'missing' }];
   context.updateCheckSeen = { bad: true, ok: true };
   context.finishUpdateCheck(0);
   assert.equal(context.updateStates.ok, 'ERROR');
   assert.equal(context.updateStates.missing, 'ERROR');
   assert.equal(context.updateDetails.missing, 'no-result');
+  // Rows with no result lose their cached commit/dirty/status evidence.
+  assert.equal(context.pluginCommits.missing, undefined);
+  assert.equal(context.pluginDirty.missing, undefined);
+  assert.equal(context.pluginStatusOk.missing, false);
+  assert.equal(context.pluginCommits.ok, undefined);
+  assert.equal(context.pluginDirty.ok, undefined);
+  assert.equal(context.pluginStatusOk.ok, false);
   assert.equal(context.updateSummary, 'No updates available (4 errors)');
 
   // The updates page turns raw detail tokens into readable reasons.
